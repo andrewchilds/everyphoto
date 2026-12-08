@@ -14,13 +14,14 @@
 		{ href: '/people', label: 'People' },
 		{ href: '/library', label: 'Library' }
 	];
+	let headerHeight = $state(0);
 	let s = $derived(indexing.status);
 	let total = $derived(s ? s.counts.pending + s.counts.done + s.counts.error : 0);
 </script>
 
 <svelte:head><title>Photomap</title></svelte:head>
 
-<header>
+<header bind:offsetHeight={headerHeight}>
 	<a class="brand" href="/">Photomap</a>
 	<nav>
 		{#each links as link}
@@ -41,7 +42,8 @@
 	{/if}
 </header>
 
-<main>{@render children()}</main>
+<!-- Pages with their own sticky bars offset them by --header-h. -->
+<main style="--header-h: {headerHeight}px">{@render children()}</main>
 
 <style>
 	:global(:root) {

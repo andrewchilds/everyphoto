@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { api, parseGeo, rangeDates, formatDate, type Geo, type Photo, type Tag } from '#lib/client.ts';
+	import { api, parseGeo, rangeDates, formatDate, TAG_TYPES, type Geo, type Photo, type Tag } from '#lib/client.ts';
 	import LocationDialog from '#lib/components/LocationDialog.svelte';
 	import Lightbox from '#lib/components/Lightbox.svelte';
 	import TagChip from '#lib/components/TagChip.svelte';
@@ -115,62 +115,118 @@
 		if (doneAtLoad === 0 && indexing.status) doneAtLoad = indexing.status.counts.done;
 	});
 
-	// --- tag picker ---
-	let tagInput = $state('');
+	// --- search box: free text and tags in one input ---
+	// Words are searched as text (debounced, kept in ?q=). Picking a suggestion turns the words it
+	// matched into a tag chip. A trailing "person:eli" is only ever a tag lookup, never text.
+	let input = $state('');
 	let pickerOpen = $state(false);
-	let highlight = $state(0);
-	let suggestions = $derived.by(() => {
-		const raw = tagInput.trim().toLowerCase();
-		if (!raw) return [];
-		// "person:eli" narrows by type
-		const [maybeType, ...rest] = raw.split(':');
-		const typed = rest.length > 0;
-		const needle = typed ? rest.join(':').trim() : raw;
-		return allTags
-			.filter(
-				(t) =>
-					!selectedIds.includes(t.id) &&
-					(!typed || t.type.startsWith(maybeType)) &&
-					t.name.toLowerCase().includes(needle)
-			)
-			.sort(
-				(a, b) =>
-					Number(b.name.toLowerCase().startsWith(needle)) - Number(a.name.toLowerCase().startsWith(needle)) ||
-					b.count - a.count
-			)
-			.slice(0, 12);
+	let highlight = $state(-1);
+	let qTimer: ReturnType<typeof setTimeout>;
+	let syncedQ: string | null = null; // the ?q= value the input already reflects
+
+	// Adopt ?q= when it changes from outside the input (links, Clear, history).
+	$effect(() => {
+		if (q !== syncedQ) {
+			clearTimeout(qTimer);
+			input = q;
+		}
+		syncedQ = q;
 	});
+
+	let parsed = $derived.by(() => {
+		const words = input.trim().split(/\s+/).filter(Boolean);
+		const typedAt = words.findLastIndex((w) => {
+			const prefix = w.match(/^([a-z]+):/i)?.[1].toLowerCase();
+			return prefix != null && TAG_TYPES.some((t) => t.startsWith(prefix));
+		});
+		if (typedAt < 0) return { words, text: words.join(' '), typed: null };
+		const [type, ...rest] = words.slice(typedAt).join(' ').toLowerCase().split(':');
+		return { words, text: words.slice(0, typedAt).join(' '), typed: { type, needle: rest.join(':').trim() } };
+	});
+
+	/** Tag matches, each with the text that stays in the input if it is picked. */
+	let suggestions = $derived.by(() => {
+		const { words, text, typed } = parsed;
+		const out: { tag: Tag; rest: string; len: number; needle: string }[] = [];
+		const available = allTags.filter((t) => !selectedIds.includes(t.id));
+		if (typed) {
+			for (const tag of available) {
+				if (tag.type.startsWith(typed.type) && tag.name.toLowerCase().includes(typed.needle))
+					out.push({ tag, rest: text, len: 0, needle: typed.needle });
+			}
+		} else {
+			// Match the longest run of trailing words, so "hello golden ret" finds "golden retriever".
+			const lower = words.map((w) => w.toLowerCase());
+			for (const tag of available) {
+				const name = tag.name.toLowerCase();
+				for (let len = Math.min(lower.length, 4); len > 0; len--) {
+					const needle = lower.slice(-len).join(' ');
+					if (!name.includes(needle)) continue;
+					out.push({ tag, rest: words.slice(0, -len).join(' '), len, needle });
+					break;
+				}
+			}
+		}
+		const starts = (s: (typeof out)[number]) => Number(s.tag.name.toLowerCase().startsWith(s.needle));
+		return out.sort((a, b) => b.len - a.len || starts(b) - starts(a) || b.tag.count - a.tag.count).slice(0, 12);
+	});
+
+	function commitText() {
+		clearTimeout(qTimer);
+		if (parsed.text === q) return;
+		syncedQ = parsed.text;
+		setParams({ q: parsed.text || null }, true);
+	}
+
+	function onInput() {
+		pickerOpen = true;
+		// Enter searches text unless the user is explicitly typing a tag ("person:eli").
+		highlight = parsed.typed ? 0 : -1;
+		clearTimeout(qTimer);
+		qTimer = setTimeout(commitText, 300);
+	}
+
+	function pick(s: (typeof suggestions)[number]) {
+		clearTimeout(qTimer);
+		input = s.rest;
+		syncedQ = s.rest;
+		setParams({ tags: [...selectedIds, s.tag.id].join(','), q: s.rest || null });
+		highlight = -1;
+		pickerOpen = false;
+	}
 
 	function addTag(id: number) {
 		setParams({ tags: [...selectedIds, id].join(',') });
-		tagInput = '';
-		pickerOpen = false;
 	}
 	function removeTag(id: number) {
 		setParams({ tags: selectedIds.filter((t) => t !== id).join(',') || null });
 	}
-	function onTagKey(e: KeyboardEvent) {
+	function onKey(e: KeyboardEvent) {
 		if (e.key === 'ArrowDown') {
+			pickerOpen = true;
 			highlight = Math.min(highlight + 1, suggestions.length - 1);
 			e.preventDefault();
 		} else if (e.key === 'ArrowUp') {
-			highlight = Math.max(highlight - 1, 0);
+			highlight = Math.max(highlight - 1, -1);
 			e.preventDefault();
-		} else if (e.key === 'Enter' && suggestions[highlight]) {
-			addTag(suggestions[highlight].id);
+		} else if (e.key === 'Enter') {
+			if (pickerOpen && suggestions[highlight]) pick(suggestions[highlight]);
+			else {
+				commitText();
+				pickerOpen = false;
+			}
 		} else if (e.key === 'Escape') {
 			pickerOpen = false;
-		} else if (e.key === 'Backspace' && !tagInput && selectedIds.length) {
+			highlight = -1;
+		} else if (e.key === 'Backspace' && !input && selectedIds.length) {
 			removeTag(selectedIds[selectedIds.length - 1]);
 		}
 	}
 
-	// --- text search (debounced) ---
-	let qTimer: ReturnType<typeof setTimeout>;
-	function onSearch(e: Event) {
-		const value = (e.currentTarget as HTMLInputElement).value;
+	function clearAll() {
 		clearTimeout(qTimer);
-		qTimer = setTimeout(() => setParams({ q: value.trim() || null }, true), 300);
+		input = '';
+		void goto('/');
 	}
 
 	function applyGeo(next: Geo | null) {
@@ -194,10 +250,27 @@
 
 	let hasFilter = $derived(selectedIds.length > 0 || range !== 'all' || q !== '' || geo != null);
 	let visibleFacets = $derived(facets.filter((t) => !selectedIds.includes(t.id)).slice(0, 24));
+	// Photos arrive newest first, so months are contiguous runs. `start` is the index of the
+	// month's first photo in `photos`, which is what the lightbox navigates.
+	let months = $derived.by(() => {
+		const out: { key: string; label: string; start: number; photos: Photo[] }[] = [];
+		photos.forEach((photo, i) => {
+			const key = photo.taken_at.slice(0, 7);
+			let last = out[out.length - 1];
+			if (last?.key !== key) out.push((last = { key, label: monthLabel(key), start: i, photos: [] }));
+			last.photos.push(photo);
+		});
+		return out;
+	});
+	function monthLabel(key: string): string {
+		const d = new Date(`${key}-01T00:00:00`);
+		return isNaN(d.getTime()) ? key : d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+	}
+	let filtersHeight = $state(0);
 	const aspect = (p: Photo) => (p.width && p.height ? Math.min(Math.max(p.width / p.height, 0.5), 2.5) : 1);
 </script>
 
-<section class="filters">
+<section class="filters" bind:offsetHeight={filtersHeight}>
 	<div class="tagbox">
 		{#each selected as tag (tag.id)}
 			<TagChip {tag} count={false} onremove={() => removeTag(tag.id)} />
@@ -212,26 +285,23 @@
 		<div class="picker">
 			<input
 				type="text"
-				placeholder={selected.length || geo ? 'Add another tag…' : 'Filter by tag, e.g. person:Eliot'}
-				aria-label="Filter by tag"
+				placeholder={selected.length || geo ? 'Add text or a tag…' : 'Search text or tags, e.g. receipt person:Eliot'}
+				aria-label="Search by text and tag"
 				autocomplete="off"
-				bind:value={tagInput}
-				oninput={() => {
-					pickerOpen = true;
-					highlight = 0;
-				}}
+				bind:value={input}
+				oninput={onInput}
 				onfocus={() => (pickerOpen = true)}
 				onblur={() => setTimeout(() => (pickerOpen = false), 150)}
-				onkeydown={onTagKey}
+				onkeydown={onKey}
 			/>
 			{#if pickerOpen && suggestions.length}
 				<ul class="suggestions">
-					{#each suggestions as tag, i (tag.id)}
+					{#each suggestions as s, i (s.tag.id)}
 						<li>
-							<button type="button" class:active={i === highlight} onmousedown={(e) => e.preventDefault()} onclick={() => addTag(tag.id)}>
-								<span class="swatch {tag.type}"></span>
-								<span class="muted">{tag.type}:</span>{tag.name}
-								<span class="muted n">{tag.count.toLocaleString()}</span>
+							<button type="button" class:active={i === highlight} onmousedown={(e) => e.preventDefault()} onclick={() => pick(s)}>
+								<span class="swatch {s.tag.type}"></span>
+								<span class="muted">{s.tag.type}:</span>{s.tag.name}
+								<span class="muted n">{s.tag.count.toLocaleString()}</span>
 							</button>
 						</li>
 					{/each}
@@ -257,9 +327,8 @@
 	{#if !geo}
 		<button class="btn" type="button" onclick={() => (locationOpen = true)}>Location…</button>
 	{/if}
-	<input type="search" class="search" placeholder="Search text in photos" aria-label="Search text in photos" value={q} oninput={onSearch} />
 	{#if hasFilter}
-		<button class="btn" type="button" onclick={() => goto('/')}>Clear</button>
+		<button class="btn" type="button" onclick={clearAll}>Clear</button>
 	{/if}
 </section>
 
@@ -285,19 +354,26 @@
 {/if}
 
 {#if photos.length}
-	<div class="grid">
-		{#each photos as photo, i (photo.id)}
-			<button
-				type="button"
-				class="tile"
-				style="flex-grow: {aspect(photo) * 100}; flex-basis: {aspect(photo) * 170}px"
-				title={formatDate(photo.taken_at)}
-				onclick={() => (openIndex = i)}
-			>
-				<img src="/api/photos/{photo.id}/thumb" alt="Photo from {formatDate(photo.taken_at)}" loading="lazy" />
-			</button>
+	<div style="--filters-h: {filtersHeight}px">
+		{#each months as month (month.key)}
+			<section class="month">
+				<h2>{month.label}</h2>
+				<div class="grid">
+					{#each month.photos as photo, j (photo.id)}
+						<button
+							type="button"
+							class="tile"
+							style="flex-grow: {aspect(photo) * 100}; flex-basis: {aspect(photo) * 170}px"
+							title={formatDate(photo.taken_at)}
+							onclick={() => (openIndex = month.start + j)}
+						>
+							<img src="/api/photos/{photo.id}/thumb" alt="Photo from {formatDate(photo.taken_at)}" loading="lazy" />
+						</button>
+					{/each}
+					<span class="filler"></span>
+				</div>
+			</section>
 		{/each}
-		<span class="filler"></span>
 	</div>
 	{#if next}
 		<div class="more" use:sentinel>Loading…</div>
@@ -330,7 +406,19 @@
 {/if}
 
 <style>
-	.filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
+	/* Sticks under the app header and spans main's padding so photos don't show beside it. */
+	.filters {
+		position: sticky;
+		top: var(--header-h, 0px);
+		z-index: 4;
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px;
+		align-items: flex-start;
+		margin: -20px -20px 0;
+		padding: 10px 20px;
+		background: var(--bg);
+	}
 	.tagbox {
 		flex: 1 1 380px;
 		display: flex;
@@ -379,11 +467,29 @@
 	.swatch.person { background: var(--person); }
 	.swatch.theme { background: var(--theme); }
 	.swatch.text { background: var(--text-tag); }
-	.search { flex: 0 1 220px; }
-	.summary { display: flex; gap: 16px; align-items: baseline; margin: 14px 0 8px; color: var(--muted); font-variant-numeric: tabular-nums; }
+	.summary { display: flex; gap: 16px; align-items: baseline; margin: 4px 0 8px; color: var(--muted); font-variant-numeric: tabular-nums; }
 	.link { border: 0; background: none; color: var(--accent); cursor: pointer; padding: 0; }
 	.error { color: var(--danger); }
-	.facets { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 14px; }
+	/* One row: chips that don't fit wrap onto a second line, which the fixed height clips.
+	   The 3px padding (cancelled by the margin) leaves room for focus outlines. */
+	.facets {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+		height: 27px;
+		overflow: hidden;
+		padding: 3px;
+		margin: -3px -3px 5px;
+	}
+	.month h2 {
+		position: sticky;
+		top: calc(var(--header-h, 0px) + var(--filters-h, 0px));
+		z-index: 2;
+		margin: 0;
+		padding: 10px 0 6px;
+		background: var(--bg);
+		text-transform: none;
+	}
 	.grid { display: flex; flex-wrap: wrap; gap: 4px; }
 	.tile {
 		height: 170px;

@@ -17,7 +17,7 @@
 </script>
 
 {#snippet body()}
-	<span class="type">{tag.type}</span><span class="name">{tag.name}</span>
+	<span class="dot"></span><span class="type">{tag.type}</span><span class="name">{tag.name}</span>
 	{#if count && tag.count != null}<span class="count">{tag.count.toLocaleString()}</span>{/if}
 {/snippet}
 
@@ -39,8 +39,8 @@
 		display: inline-flex;
 		align-items: stretch;
 		border: 1px solid var(--line);
-		border-left: 3px solid var(--c);
 		border-radius: 6px;
+		box-shadow: 0 1px 0 var(--line);
 		background: var(--surface);
 		font-size: 13px;
 		line-height: 1;
@@ -66,6 +66,7 @@
 	}
 	a.main, button.main { cursor: pointer; }
 	a.main:hover, button.main:hover { background: var(--hover); }
+	.dot { align-self: center; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
 	.type { color: var(--muted); font-size: 11px; }
 	.name { overflow: hidden; text-overflow: ellipsis; }
 	.count { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; }
