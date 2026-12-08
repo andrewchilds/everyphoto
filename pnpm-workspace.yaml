@@ -1,0 +1,5 @@
+engineStrict: true
+allowBuilds:
+  esbuild: true
+  better-sqlite3: true
+  onnxruntime-node: true

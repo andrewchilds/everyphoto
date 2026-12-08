@@ -1,0 +1,166 @@
+<script lang="ts">
+	import { onMount } from 'svelte';
+	import { api } from '#lib/client.ts';
+	import { control, indexing } from '#lib/status.svelte.ts';
+
+	type Root = { id: number; path: string; scanned_at: string | null; photos: number; offline: number };
+
+	let roots = $state<Root[]>([]);
+	let path = $state('');
+	let failed = $state<string | null>(null);
+	let confirming = $state<number | null>(null);
+	let s = $derived(indexing.status);
+
+	async function load() {
+		roots = (await api<{ roots: Root[] }>('/api/roots')).roots;
+	}
+	onMount(() => {
+		void load();
+		const t = setInterval(load, 5000);
+		return () => clearInterval(t);
+	});
+
+	async function add(e: SubmitEvent) {
+		e.preventDefault();
+		failed = null;
+		try {
+			await api('/api/roots', { path });
+			path = '';
+			await load();
+		} catch (err) {
+			failed = (err as Error).message;
+		}
+	}
+
+	async function choose() {
+		const res = await api<{ path: string | null }>('/api/roots/choose', {});
+		if (res.path) path = res.path;
+	}
+
+	async function remove(id: number) {
+		await api(`/api/roots/${id}`, undefined, 'DELETE');
+		confirming = null;
+		await load();
+	}
+</script>
+
+<h1>Library</h1>
+
+<section>
+	<h2>Folders</h2>
+	<p class="muted">
+		Folders are scanned recursively and only ever read. Thumbnails, tags and the database live in
+		<code>~/Library/Application Support/photomap</code>.
+	</p>
+	{#if roots.length}
+		<ul class="roots">
+			{#each roots as root (root.id)}
+				<li>
+					<div>
+						<div class="path">{root.path}</div>
+						<div class="muted small">
+							{root.photos.toLocaleString()} photos found{#if root.offline}, {root.offline.toLocaleString()} online-only (not downloaded){/if}
+						</div>
+					</div>
+					{#if confirming === root.id}
+						<span class="confirm">
+							Remove from index?
+							<button class="btn danger" type="button" onclick={() => remove(root.id)}>Remove</button>
+							<button class="btn" type="button" onclick={() => (confirming = null)}>Cancel</button>
+						</span>
+					{:else}
+						<button class="btn" type="button" onclick={() => (confirming = root.id)}>Remove</button>
+					{/if}
+				</li>
+			{/each}
+		</ul>
+	{/if}
+	<form onsubmit={add}>
+		<input type="text" placeholder="~/Dropbox/Camera Uploads" aria-label="Folder path" bind:value={path} />
+		<button class="btn" type="button" onclick={choose}>Choose…</button>
+		<button class="btn primary" type="submit" disabled={!path.trim()}>Add folder</button>
+	</form>
+	{#if failed}<p class="error">{failed}</p>{/if}
+</section>
+
+{#if s}
+	<section>
+		<h2>Indexing</h2>
+		{#if !s.helperAvailable}
+			<p class="error">The Vision helper is not built. Run <code>pnpm build:helper</code>.</p>
+		{/if}
+		{#if !s.faceModelAvailable}
+			<p class="error">The face model is missing, so people are not recognised. Run <code>pnpm fetch:model</code>, then re-add the folder.</p>
+		{/if}
+		<dl>
+			<div><dt>Analysed</dt><dd>{s.counts.done.toLocaleString()}</dd></div>
+			<div><dt>Waiting</dt><dd>{s.counts.pending.toLocaleString()}</dd></div>
+			<div><dt>Online-only</dt><dd>{s.counts.offline.toLocaleString()}</dd></div>
+			<div><dt>Failed</dt><dd>{s.counts.error.toLocaleString()}</dd></div>
+		</dl>
+		<p class="muted small">
+			{#if s.paused}
+				Paused.
+			{:else if s.counts.pending > 0}
+				Working{s.current ? ` on ${s.current}` : ''}{s.perMinute ? ` · about ${s.perMinute} photos/min` : ''}
+			{:else if s.scanning}
+				Scanning folders for new files.
+			{:else}
+				Idle. Folders are rescanned every 15 minutes.
+			{/if}
+		</p>
+		{#if s.counts.offline > 0}
+			<p class="muted small note">
+				Online-only files are cloud placeholders with no data on disk. They are analysed automatically once
+				they are downloaded (in Dropbox: right-click the folder → Make available offline).
+			</p>
+		{/if}
+		<div class="controls">
+			<button class="btn" type="button" onclick={() => control({ paused: !s.paused })}>{s.paused ? 'Resume' : 'Pause'}</button>
+			<label>
+				Speed
+				<select value={s.mode} onchange={(e) => control({ mode: e.currentTarget.value })}>
+					<option value="gentle">Gentle (background priority)</option>
+					<option value="balanced">Balanced</option>
+					<option value="fast">Fast</option>
+				</select>
+			</label>
+			<button class="btn" type="button" disabled={s.scanning} onclick={() => control({ rescan: true })}>Rescan now</button>
+			{#if s.counts.error > 0}
+				<button class="btn" type="button" onclick={() => control({ retry: true })}>Retry failed</button>
+			{/if}
+		</div>
+		{#if s.lastError}<p class="error">{s.lastError}</p>{/if}
+	</section>
+{/if}
+
+<style>
+	section { max-width: 760px; margin-bottom: 32px; }
+	.roots { list-style: none; padding: 0; margin: 0 0 12px; display: grid; gap: 8px; }
+	.roots li {
+		display: flex;
+		justify-content: space-between;
+		align-items: center;
+		gap: 12px;
+		flex-wrap: wrap;
+		background: var(--surface);
+		border: 1px solid var(--line);
+		border-radius: 8px;
+		padding: 10px 12px;
+	}
+	.path { overflow-wrap: anywhere; }
+	.small { font-size: 12px; }
+	.confirm { display: flex; gap: 8px; align-items: center; }
+	form { display: flex; gap: 8px; flex-wrap: wrap; }
+	form input { flex: 1 1 280px; }
+	.primary { border-color: var(--accent); color: var(--accent); }
+	.danger { border-color: var(--danger); color: var(--danger); }
+	.error { color: var(--danger); }
+	dl { display: flex; gap: 12px; flex-wrap: wrap; margin: 0 0 8px; }
+	dl div { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; min-width: 110px; }
+	dt { color: var(--muted); font-size: 12px; }
+	dd { margin: 0; font-size: 20px; font-variant-numeric: tabular-nums; }
+	.note { max-width: 70ch; }
+	.controls { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
+	code { font-size: 12px; }
+</style>

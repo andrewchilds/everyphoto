@@ -1,0 +1,39 @@
+{
+	"name": "photomap",
+	"version": "0.0.1",
+	"private": true,
+	"type": "module",
+	"imports": {
+		"#lib": "./src/lib/index.js",
+		"#lib/*": "./src/lib/*"
+	},
+	"scripts": {
+		"dev": "vite dev --host 127.0.0.1 --port 5174",
+		"build": "vite build",
+		"preview": "vite preview",
+		"prepare": "svelte-kit sync || echo ''",
+		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
+		"build:helper": "mkdir -p bin && swiftc -O -swift-version 5 helper/main.swift -o bin/photomap-vision",
+		"fetch:model": "sh scripts/fetch-model.sh",
+		"setup": "pnpm build:helper && pnpm fetch:model",
+		"start": "vite build && HOST=127.0.0.1 PORT=5174 node build"
+	},
+	"devDependencies": {
+		"@sveltejs/adapter-node": "^6.0.6",
+		"@sveltejs/kit": "^3.2.0",
+		"@sveltejs/vite-plugin-svelte": "^7.3.1",
+		"@types/better-sqlite3": "^9.6.0",
+		"@types/leaflet": "^1.9.23",
+		"@types/node": "^26.6.11",
+		"svelte": "^5.57.3",
+		"svelte-check": "^4.7.8",
+		"typescript": "^6.0.3",
+		"vite": "^8.3.8"
+	},
+	"dependencies": {
+		"better-sqlite3": "^13.2.0",
+		"leaflet": "1.9.4",
+		"onnxruntime-node": "^1.31.1"
+	}
+}

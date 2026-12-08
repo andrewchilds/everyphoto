@@ -1,0 +1,36 @@
+import { error, json } from '@sveltejs/kit';
+import { statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { resolve } from 'node:path';
+import { db } from '#lib/server/db.ts';
+import { worker } from '#lib/server/worker.ts';
+import type { RequestHandler } from './$types';
+
+export const GET: RequestHandler = () =>
+	json({
+		roots: db
+			.prepare(
+				`SELECT r.id, r.path, r.scanned_at,
+				        (SELECT COUNT(*) FROM photos p WHERE p.root_id = r.id) photos,
+				        (SELECT COUNT(*) FROM photos p WHERE p.root_id = r.id AND p.status = 'offline') offline
+				 FROM roots r ORDER BY r.path`
+			)
+			.all()
+	});
+
+export const POST: RequestHandler = async ({ request }) => {
+	const body = (await request.json()) as { path?: string };
+	let path = (body.path ?? '').trim();
+	if (!path) error(400, 'Path is required');
+	if (path === '~' || path.startsWith('~/')) path = homedir() + path.slice(1);
+	path = resolve(path);
+	try {
+		if (!statSync(path).isDirectory()) throw new Error();
+	} catch {
+		error(400, `Not a folder: ${path}`);
+	}
+	const res = db.prepare('INSERT OR IGNORE INTO roots(path) VALUES(?)').run(path);
+	const row = db.prepare('SELECT id FROM roots WHERE path = ?').get(path) as { id: number };
+	void worker.scanRoot(row.id, path);
+	return json({ id: row.id, path, added: res.changes > 0 });
+};

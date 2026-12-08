@@ -1,0 +1,56 @@
+# AGENTS.md
+
+Photomap is a local, single-user macOS app: SvelteKit 3 (Svelte 5 runes, TypeScript) with
+better-sqlite3, a Swift CLI helper using Apple Vision, and ONNX Runtime for face embeddings.
+See `README.md` for features and layout.
+
+## Commands
+
+```sh
+pnpm check          # type-check; run after every change
+pnpm dev            # dev server on 127.0.0.1:5174
+pnpm start          # build, then serve on 127.0.0.1:5174
+pnpm build:helper   # recompile helper/main.swift into bin/photomap-vision
+pnpm fetch:model    # download models/w600k_r50.onnx
+```
+
+There is no test suite. Verify changes by running the app and exercising the API and pages.
+
+## Hard rules
+
+- **Never write to, rename or delete anything in a library folder.** Source photos are opened
+  read-only. All derived files go under the data directory.
+- **Do not test against the user's real data or running instance.** Use a scratch data directory
+  and a spare port:
+  `PHOTOMAP_DATA=/some/scratch/dir pnpm exec vite dev --host 127.0.0.1 --port 5199`
+- **Do not run `vite build` while a `pnpm start` instance is running.** adapter-node always writes
+  to `build/`, which replaces files under the live server.
+- **Do not `pkill` `photomap-vision`.** It may belong to the user's instance, and killing it marks
+  the in-flight photo as failed. Stop your own server by its port; its helper exits with it.
+- The server binds to 127.0.0.1 only. Keep it that way.
+
+## Conventions and gotchas
+
+- Imports use the `#lib/` alias with a file extension: `'#lib/server/db.ts'`,
+  `'#lib/components/TagChip.svelte'`. Relative imports inside `src/lib/server` omit it.
+- SvelteKit 3: `goto` takes `{ replace, reset }`, and `page.url.searchParams` is read-only (copy
+  with `new URLSearchParams(page.url.search)`). Check `node_modules/@sveltejs/kit/types` before
+  assuming older APIs.
+- SSR is off (`src/routes/+layout.ts`). Pages fetch from `/api/*` in the browser.
+- The DB connection and worker are singletons on `globalThis` so they survive HMR. Changes to
+  `db.ts` (schema, SQL functions) or the worker loop need a server restart to take effect.
+- Schema changes: add an idempotent migration in `open()` in `db.ts` (see the `lat`/`lon`
+  columns). Existing databases must keep working; backfill in the worker if needed.
+- Photo filter state lives in the URL (`tags`, `range`, `from`, `to`, `q`, `geo`). Add new
+  filters to `parseFilter` and `where` in `query.ts` so photos, facets and map queries all honour
+  them.
+- `taken_at` is local wall-clock text (`YYYY-MM-DDTHH:MM:SS`), compared as a string.
+- People are tags of type `person`; `faces.tag_id` is the source of truth and `photo_tags` person
+  rows are derived from it. Call `invalidateCentroids()` after any change to face assignments.
+- The helper speaks JSON lines over stdin/stdout, one job at a time. After editing
+  `helper/main.swift`, run `pnpm build:helper` and restart the server.
+- Vision label to tag-type mapping is in `src/lib/server/labels.ts`.
+- Leaflet creates its own DOM, so style it with `:global(...)` selectors. Use Leaflet 1.9, not 2.x.
+- UI: plain CSS with the colour tokens defined in `src/routes/+layout.svelte`; support light and
+  dark. No CSS framework.
+- `bin/`, `models/` and `build/` are generated and git-ignored.

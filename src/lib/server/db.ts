@@ -1,0 +1,128 @@
+import Database from 'better-sqlite3';
+import { mkdirSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+
+export const DATA_DIR =
+	process.env.PHOTOMAP_DATA ?? join(homedir(), 'Library', 'Application Support', 'photomap');
+export const THUMB_DIR = join(DATA_DIR, 'thumbs');
+export const FACE_DIR = join(DATA_DIR, 'faces');
+export const PREVIEW_DIR = join(DATA_DIR, 'previews');
+
+for (const dir of [DATA_DIR, THUMB_DIR, FACE_DIR, PREVIEW_DIR]) mkdirSync(dir, { recursive: true });
+
+// Survive Vite HMR: keep one connection per process.
+const g = globalThis as unknown as { __photomapDb?: Database.Database };
+
+function open(): Database.Database {
+	const db = new Database(join(DATA_DIR, 'photomap.db'));
+	db.pragma('journal_mode = WAL');
+	db.pragma('synchronous = NORMAL');
+	db.pragma('foreign_keys = ON');
+	db.pragma('busy_timeout = 5000');
+	db.exec(`
+		CREATE TABLE IF NOT EXISTS roots (
+			id INTEGER PRIMARY KEY,
+			path TEXT NOT NULL UNIQUE,
+			added_at TEXT NOT NULL DEFAULT (datetime('now')),
+			scanned_at TEXT
+		);
+		CREATE TABLE IF NOT EXISTS photos (
+			id INTEGER PRIMARY KEY,
+			root_id INTEGER NOT NULL REFERENCES roots(id) ON DELETE CASCADE,
+			path TEXT NOT NULL UNIQUE,
+			size INTEGER NOT NULL,
+			mtime INTEGER NOT NULL,
+			-- local wall-clock time, 'YYYY-MM-DDTHH:MM:SS'
+			taken_at TEXT NOT NULL,
+			taken_src TEXT NOT NULL,          -- exif | name | mtime
+			width INTEGER,
+			height INTEGER,
+			status TEXT NOT NULL,             -- pending | done | error | offline
+			error TEXT,
+			analysed_at TEXT
+		);
+		CREATE INDEX IF NOT EXISTS photos_taken ON photos(taken_at DESC, id DESC);
+		CREATE INDEX IF NOT EXISTS photos_status ON photos(status, taken_at DESC);
+		CREATE INDEX IF NOT EXISTS photos_root ON photos(root_id);
+
+		CREATE TABLE IF NOT EXISTS tags (
+			id INTEGER PRIMARY KEY,
+			type TEXT NOT NULL,               -- person | object | theme | text
+			name TEXT NOT NULL,
+			auto INTEGER NOT NULL DEFAULT 0,  -- person tags: 1 until the user names them
+			UNIQUE(type, name)
+		);
+		CREATE TABLE IF NOT EXISTS photo_tags (
+			photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
+			tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
+			confidence REAL NOT NULL DEFAULT 1,
+			PRIMARY KEY (photo_id, tag_id)
+		) WITHOUT ROWID;
+		CREATE INDEX IF NOT EXISTS photo_tags_tag ON photo_tags(tag_id, photo_id);
+
+		CREATE TABLE IF NOT EXISTS faces (
+			id INTEGER PRIMARY KEY,
+			photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
+			idx INTEGER NOT NULL,
+			tag_id INTEGER REFERENCES tags(id) ON DELETE SET NULL,
+			x REAL NOT NULL, y REAL NOT NULL, w REAL NOT NULL, h REAL NOT NULL,
+			quality REAL NOT NULL,
+			manual INTEGER NOT NULL DEFAULT 0, -- 1 when the user assigned this face by hand
+			embedding BLOB
+		);
+		CREATE INDEX IF NOT EXISTS faces_photo ON faces(photo_id);
+		CREATE INDEX IF NOT EXISTS faces_tag ON faces(tag_id);
+
+		CREATE VIRTUAL TABLE IF NOT EXISTS photo_text USING fts5(body, tokenize = 'unicode61 remove_diacritics 2');
+
+		CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+	`);
+	// Geolocation columns (added after the first release).
+	const cols = (db.prepare('PRAGMA table_info(photos)').all() as { name: string }[]).map((c) => c.name);
+	if (!cols.includes('lat')) {
+		db.exec(`
+			ALTER TABLE photos ADD COLUMN lat REAL;
+			ALTER TABLE photos ADD COLUMN lon REAL;
+			-- 0 for photos analysed before GPS was read; the worker backfills them.
+			ALTER TABLE photos ADD COLUMN geo_scanned INTEGER NOT NULL DEFAULT 0;
+		`);
+	}
+	db.exec('CREATE INDEX IF NOT EXISTS photos_geo ON photos(lat, lon) WHERE lat IS NOT NULL');
+
+	// Great-circle distance in km.
+	db.function('haversine_km', { deterministic: true }, (lat1: number, lon1: number, lat2: number, lon2: number) => {
+		const rad = Math.PI / 180;
+		const a =
+			Math.sin(((lat2 - lat1) * rad) / 2) ** 2 +
+			Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(((lon2 - lon1) * rad) / 2) ** 2;
+		return 2 * 6371.0088 * Math.asin(Math.min(1, Math.sqrt(a)));
+	});
+	return db;
+}
+
+export const db = (g.__photomapDb ??= open());
+
+export function getSetting(key: string, fallback: string): string {
+	const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key) as
+		| { value: string }
+		| undefined;
+	return row?.value ?? fallback;
+}
+
+export function setSetting(key: string, value: string) {
+	db.prepare(
+		'INSERT INTO settings(key, value) VALUES(?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
+	).run(key, value);
+}
+
+export function tagId(type: string, name: string, auto = 0): number {
+	const row = db.prepare('SELECT id FROM tags WHERE type = ? AND name = ?').get(type, name) as
+		| { id: number }
+		| undefined;
+	if (row) return row.id;
+	return Number(
+		db.prepare('INSERT INTO tags(type, name, auto) VALUES(?, ?, ?)').run(type, name, auto)
+			.lastInsertRowid
+	);
+}

@@ -1,0 +1,58 @@
+# Photomap
+
+Local web app that indexes folders of photos, tags each one with on-device ML, and lets you browse
+by tag, date, recognised text and location. Source folders are only ever read.
+
+Requires macOS on Apple silicon, Xcode command line tools, Node 24+ and pnpm.
+
+## Setup
+
+```sh
+pnpm install
+pnpm setup      # builds the Swift Vision helper, downloads the face model (~170 MB)
+pnpm start      # builds and serves on http://127.0.0.1:5174
+```
+
+`pnpm dev` runs the same app with hot reload. Add folders on the Library page.
+
+## Features
+
+- **Tags** with types: `person`, `theme` (scenes, events, activities), `object`, and `text`
+  (document kinds, plus `has text`). Filter by any combination.
+- **People**: faces are clustered automatically as "Unnamed N". Name a group on the People page;
+  giving two groups the same name merges them. Fix a single face from the photo viewer.
+- **Dates**: all time, last 30 days, last 12 months, any year, or a custom range.
+- **Text search** over text recognised in photos.
+- **Location**: filter to a circle drawn on a map, or browse piles of photos on the Map page.
+
+## How it works
+
+| Part | Where | What it does |
+| --- | --- | --- |
+| Scanner and queue | `src/lib/server/worker.ts` | Walks folders, queues photos, runs one at a time |
+| Vision helper | `helper/main.swift` | Apple Vision classification, OCR, face detection; EXIF date and GPS; thumbnails |
+| People | `src/lib/server/faces.ts` | ArcFace embeddings (ONNX Runtime) and clustering |
+| Queries | `src/lib/server/query.ts` | Filtering, facets, map clusters |
+| UI | `src/routes`, `src/lib/components` | SvelteKit pages |
+
+Data lives in `~/Library/Application Support/photomap` (SQLite plus thumbnails and face crops).
+Set `PHOTOMAP_DATA` to use another directory.
+
+## Indexing speed
+
+Set on the Library page, alongside pause and resume.
+
+| Mode | Behaviour | Rough rate |
+| --- | --- | --- |
+| Gentle (default) | macOS background priority | 20 photos/min |
+| Balanced | Normal priority, short pause between photos | |
+| Fast | No pause | 350 photos/min |
+
+## Notes
+
+- Zero-byte files (cloud placeholders such as Dropbox online-only files) are listed as
+  online-only and analysed once downloaded. Folders are rescanned every 15 minutes.
+- Map tiles load from OpenStreetMap. This is the only network traffic; photos and metadata stay
+  on the machine.
+- The face model is InsightFace `buffalo_l` (`w600k_r50.onnx`), licensed for non-commercial use.
+- Videos are ignored.

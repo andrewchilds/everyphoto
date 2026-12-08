@@ -1,0 +1,215 @@
+import { db } from './db';
+
+export type PhotoFilter = {
+	tags: number[];
+	from?: string; // inclusive, 'YYYY-MM-DD'
+	to?: string; // inclusive, 'YYYY-MM-DD'
+	q?: string; // full-text search over recognised text
+	geo?: { lat: number; lon: number; km: number }; // within km of a point
+};
+
+export function parseFilter(params: URLSearchParams): PhotoFilter {
+	const date = (v: string | null) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
+	return {
+		tags: (params.get('tags') ?? '')
+			.split(',')
+			.map(Number)
+			.filter((n) => Number.isInteger(n) && n > 0),
+		from: date(params.get('from')),
+		to: date(params.get('to')),
+		q: params.get('q')?.trim() || undefined,
+		geo: parseGeo(params.get('geo'))
+	};
+}
+
+/** "lat,lon,km" */
+function parseGeo(v: string | null): PhotoFilter['geo'] {
+	if (!v) return undefined;
+	const [lat, lon, km] = v.split(',').map(Number);
+	if (![lat, lon, km].every(Number.isFinite) || Math.abs(lat) > 90 || Math.abs(lon) > 180 || km <= 0) return undefined;
+	return { lat, lon, km };
+}
+
+function where(filter: PhotoFilter): { sql: string; args: (string | number)[] } {
+	const clauses = ["p.status = 'done'"];
+	const args: (string | number)[] = [];
+	for (const tag of filter.tags) {
+		clauses.push('EXISTS (SELECT 1 FROM photo_tags pt WHERE pt.photo_id = p.id AND pt.tag_id = ?)');
+		args.push(tag);
+	}
+	if (filter.from) {
+		clauses.push('p.taken_at >= ?');
+		args.push(`${filter.from}T00:00:00`);
+	}
+	if (filter.to) {
+		clauses.push('p.taken_at <= ?');
+		args.push(`${filter.to}T23:59:59`);
+	}
+	if (filter.q) {
+		// Quote each term so user input is never parsed as FTS syntax; prefix-match the last one.
+		const terms = filter.q.split(/\s+/).map((t) => `"${t.replaceAll('"', '""')}"`);
+		terms[terms.length - 1] += '*';
+		clauses.push('p.id IN (SELECT rowid FROM photo_text WHERE photo_text MATCH ?)');
+		args.push(terms.join(' '));
+	}
+	if (filter.geo) {
+		const { lat, lon, km } = filter.geo;
+		// Cheap bounding box first (uses the index), exact distance second.
+		const dLat = km / 111.2;
+		clauses.push('p.lat BETWEEN ? AND ?');
+		args.push(lat - dLat, lat + dLat);
+		const cos = Math.cos((Math.min(Math.abs(lat) + dLat, 89.9) * Math.PI) / 180);
+		const dLon = km / (111.2 * cos);
+		// Skip the longitude box when it would cross the antimeridian or wrap the globe.
+		if (lon - dLon >= -180 && lon + dLon <= 180) {
+			clauses.push('p.lon BETWEEN ? AND ?');
+			args.push(lon - dLon, lon + dLon);
+		}
+		clauses.push('haversine_km(p.lat, p.lon, ?, ?) <= ?');
+		args.push(lat, lon, km);
+	}
+	return { sql: clauses.join(' AND '), args };
+}
+
+export type PhotoSummary = { id: number; taken_at: string; width: number | null; height: number | null };
+
+export function listPhotos(filter: PhotoFilter, cursor: string | null, limit: number) {
+	const w = where(filter);
+	let sql = `SELECT p.id, p.taken_at, p.width, p.height FROM photos p WHERE ${w.sql}`;
+	const args = [...w.args];
+	if (cursor) {
+		const [takenAt, id] = cursor.split('|');
+		sql += ' AND (p.taken_at, p.id) < (?, ?)';
+		args.push(takenAt, Number(id));
+	}
+	sql += ' ORDER BY p.taken_at DESC, p.id DESC LIMIT ?';
+	args.push(limit + 1);
+	const rows = db.prepare(sql).all(...args) as PhotoSummary[];
+	const more = rows.length > limit;
+	const photos = more ? rows.slice(0, limit) : rows;
+	const last = photos[photos.length - 1];
+	return { photos, next: more && last ? `${last.taken_at}|${last.id}` : null };
+}
+
+export function countPhotos(filter: PhotoFilter): number {
+	const w = where(filter);
+	return (db.prepare(`SELECT COUNT(*) n FROM photos p WHERE ${w.sql}`).get(...w.args) as { n: number }).n;
+}
+
+export type TagRow = { id: number; type: string; name: string; auto: number; count: number };
+
+/** Tags with photo counts. With a filter, counts are within the matching photos. */
+export function listTags(filter?: PhotoFilter): TagRow[] {
+	const w = where(filter ?? { tags: [] });
+	return db
+		.prepare(
+			`SELECT t.id, t.type, t.name, t.auto, COUNT(*) count
+			 FROM tags t JOIN photo_tags pt ON pt.tag_id = t.id JOIN photos p ON p.id = pt.photo_id
+			 WHERE ${w.sql}
+			 GROUP BY t.id ORDER BY count DESC, t.name`
+		)
+		.all(...w.args) as TagRow[];
+}
+
+/** Photo positions for the map, bucketed to ~1 km cells. Ignores the filter's own geo clause. */
+export function listGeoPoints(filter: PhotoFilter): { lat: number; lon: number; count: number }[] {
+	const w = where({ ...filter, geo: undefined });
+	return db
+		.prepare(
+			`SELECT round(p.lat, 2) lat, round(p.lon, 2) lon, COUNT(*) count FROM photos p
+			 WHERE ${w.sql} AND p.lat IS NOT NULL GROUP BY 1, 2`
+		)
+		.all(...w.args) as { lat: number; lon: number; count: number }[];
+}
+
+export type MapCluster = { lat: number; lon: number; count: number; km: number; photos: number[] };
+
+/**
+ * Photos inside a map viewport, grouped into grid cells of `cell` degrees of longitude
+ * (latitude cells are shrunk to stay roughly square on screen). Each cluster carries its
+ * newest few photo ids.
+ */
+export function listMapClusters(
+	filter: PhotoFilter,
+	box: { south: number; west: number; north: number; east: number },
+	cell: number,
+	perCluster: number
+): MapCluster[] {
+	const w = where({ ...filter, geo: undefined });
+	const mid = (box.south + box.north) / 2;
+	const cellLat = cell * Math.max(Math.cos((mid * Math.PI) / 180), 0.1);
+	const rows = db
+		.prepare(
+			`WITH cells AS (
+			   SELECT p.id, p.lat, p.lon, p.taken_at,
+			          CAST((p.lat + 90) / ? AS INTEGER) gy, CAST((p.lon + 180) / ? AS INTEGER) gx
+			   FROM photos p
+			   WHERE ${w.sql} AND p.lat BETWEEN ? AND ? AND p.lon BETWEEN ? AND ?
+			 ), ranked AS (
+			   SELECT id, gy, gx,
+			          row_number() OVER (PARTITION BY gy, gx ORDER BY taken_at DESC, id DESC) rn,
+			          count(*) OVER (PARTITION BY gy, gx) n,
+			          avg(lat) OVER (PARTITION BY gy, gx) clat,
+			          avg(lon) OVER (PARTITION BY gy, gx) clon
+			   FROM cells
+			 )
+			 SELECT id, gy, gx, n, clat, clon FROM ranked WHERE rn <= ? ORDER BY gy, gx, rn`
+		)
+		.all(cellLat, cell, ...w.args, box.south, box.north, box.west, box.east, perCluster) as {
+		id: number; gy: number; gx: number; n: number; clat: number; clon: number;
+	}[];
+	const clusters = new Map<string, MapCluster>();
+	// Radius that covers a whole cell from its centre, for "photos around here" links.
+	const km = Math.max((cellLat * 111.2 * Math.SQRT2) / 2, 0.05);
+	for (const r of rows) {
+		const key = `${r.gy}:${r.gx}`;
+		let c = clusters.get(key);
+		if (!c) clusters.set(key, (c = { lat: r.clat, lon: r.clon, count: r.n, km, photos: [] }));
+		c.photos.push(r.id);
+	}
+	return [...clusters.values()];
+}
+
+export function listYears(): { year: string; count: number }[] {
+	return db
+		.prepare(
+			"SELECT substr(taken_at, 1, 4) year, COUNT(*) count FROM photos WHERE status = 'done' GROUP BY year ORDER BY year DESC"
+		)
+		.all() as { year: string; count: number }[];
+}
+
+export function photoDetail(id: number) {
+	const photo = db
+		.prepare('SELECT id, path, taken_at, taken_src, width, height, size, lat, lon FROM photos WHERE id = ?')
+		.get(id) as
+		| { id: number; path: string; taken_at: string; taken_src: string; width: number; height: number; size: number }
+		| undefined;
+	if (!photo) return null;
+	const tags = db
+		.prepare(
+			`SELECT t.id, t.type, t.name, t.auto, pt.confidence FROM photo_tags pt JOIN tags t ON t.id = pt.tag_id
+			 WHERE pt.photo_id = ? ORDER BY t.type, pt.confidence DESC`
+		)
+		.all(id);
+	const faces = db
+		.prepare(
+			`SELECT f.id, f.x, f.y, f.w, f.h, f.quality, f.tag_id, t.name, t.auto
+			 FROM faces f LEFT JOIN tags t ON t.id = f.tag_id WHERE f.photo_id = ? ORDER BY f.x`
+		)
+		.all(id);
+	const text = (db.prepare('SELECT body FROM photo_text WHERE rowid = ?').get(id) as { body: string } | undefined)?.body;
+	return { ...photo, tags, faces, text: text ?? '' };
+}
+
+export function listPeople() {
+	const people = db
+		.prepare(
+			`SELECT t.id, t.name, t.auto, COUNT(DISTINCT f.photo_id) photos, COUNT(*) faces
+			 FROM tags t JOIN faces f ON f.tag_id = t.id WHERE t.type = 'person'
+			 GROUP BY t.id ORDER BY t.auto, photos DESC, t.name`
+		)
+		.all() as { id: number; name: string; auto: number; photos: number; faces: number; samples?: number[] }[];
+	const sample = db.prepare('SELECT id FROM faces WHERE tag_id = ? ORDER BY quality DESC LIMIT 6');
+	for (const p of people) p.samples = (sample.all(p.id) as { id: number }[]).map((r) => r.id);
+	return people;
+}

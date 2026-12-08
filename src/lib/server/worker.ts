@@ -1,0 +1,445 @@
+// Background indexing: walks library folders (read-only) and feeds photos one at a time to the
+// Swift Vision helper. Everything it writes goes to the app data directory.
+
+import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { existsSync, rmSync } from 'node:fs';
+import { opendir, stat } from 'node:fs/promises';
+import { extname, join, basename } from 'node:path';
+import { createInterface } from 'node:readline';
+import { db, FACE_DIR, getSetting, PREVIEW_DIR, setSetting, tagId, THUMB_DIR } from './db';
+import { assignPerson, embed, faceModelAvailable, invalidateCentroids, toBlob } from './faces';
+import { classifyLabel, LABEL_MIN_CONFIDENCE } from './labels';
+
+const HELPER = process.env.PHOTOMAP_HELPER ?? join(process.cwd(), 'bin', 'photomap-vision');
+const EXTENSIONS = new Set([
+	'.jpg', '.jpeg', '.png', '.heic', '.heif', '.webp', '.gif', '.tif', '.tiff', '.bmp',
+	'.dng', '.cr2', '.cr3', '.nef', '.arw', '.raf', '.orf', '.rw2'
+]);
+const RESCAN_INTERVAL_MS = 15 * 60 * 1000;
+const JOB_TIMEOUT_MS = 120_000;
+const MIN_TEXT_CHARS = 12;
+
+export type Mode = 'gentle' | 'balanced' | 'fast';
+// gentle: helper runs at macOS background priority (efficiency cores, throttled I/O) with a pause
+// between photos. balanced: normal priority with a short pause. fast: no pause.
+const MODE_DELAY_MS: Record<Mode, number> = { gentle: 400, balanced: 150, fast: 0 };
+
+type HelperResult = {
+	id: number;
+	ok: boolean;
+	error?: string;
+	width?: number;
+	height?: number;
+	takenAt?: string;
+	lat?: number;
+	lon?: number;
+	labels?: { name: string; confidence: number }[];
+	text?: string[];
+	faces?: { index: number; bbox: number[]; quality: number; crop: string }[];
+};
+
+type PhotoRow = { id: number; path: string };
+
+const pad = (n: number) => String(n).padStart(2, '0');
+
+function localIso(d: Date): string {
+	return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+/** Date encoded in common camera/Dropbox filenames, e.g. "2024-05-01 10.20.30.jpg", "IMG_20240501_102030.jpg". */
+function dateFromName(name: string): string | null {
+	const m =
+		name.match(/((?:19|20)\d{2})-(\d{2})-(\d{2})[ _T](\d{2})[.:-](\d{2})[.:-](\d{2})/) ??
+		name.match(/((?:19|20)\d{2})(\d{2})(\d{2})[_-](\d{2})(\d{2})(\d{2})/);
+	if (!m) return null;
+	const [, y, mo, d, h, mi, s] = m;
+	if (+mo < 1 || +mo > 12 || +d < 1 || +d > 31 || +h > 23 || +mi > 59 || +s > 59) return null;
+	return `${y}-${mo}-${d}T${h}:${mi}:${s}`;
+}
+
+class Worker {
+	private helper: ChildProcessWithoutNullStreams | null = null;
+	private helperMode: Mode | null = null;
+	private waiting: ((r: HelperResult) => void) | null = null;
+	private running = false;
+	private wake: (() => void) | null = null;
+	private scanning = new Set<number>();
+	current: string | null = null;
+	lastError: string | null = null;
+	recent: number[] = []; // completion timestamps, for a rate estimate
+
+	get paused() {
+		return getSetting('paused', '0') === '1';
+	}
+	get mode(): Mode {
+		return getSetting('mode', 'gentle') as Mode;
+	}
+	get isScanning() {
+		return this.scanning.size > 0;
+	}
+	get helperAvailable() {
+		return existsSync(HELPER);
+	}
+
+	setPaused(paused: boolean) {
+		setSetting('paused', paused ? '1' : '0');
+		this.kick();
+	}
+
+	setMode(mode: Mode) {
+		if (!(mode in MODE_DELAY_MS)) return;
+		setSetting('mode', mode);
+		this.kick();
+	}
+
+	start() {
+		if (this.running) return;
+		this.running = true;
+		// Photos left mid-flight by a previous run have no partial state; they simply stay pending.
+		void this.loop();
+		void this.scanAll();
+		setInterval(() => void this.scanAll(), RESCAN_INTERVAL_MS).unref();
+	}
+
+	kick() {
+		this.wake?.();
+	}
+
+	/** Stop the loop and the helper so the server process can exit. */
+	stop() {
+		this.running = false;
+		this.stopHelper();
+		this.kick();
+	}
+
+	// --- folder scanning ---------------------------------------------------------
+
+	async scanAll() {
+		const roots = db.prepare('SELECT id, path FROM roots').all() as { id: number; path: string }[];
+		for (const root of roots) await this.scanRoot(root.id, root.path);
+	}
+
+	async scanRoot(rootId: number, rootPath: string) {
+		if (this.scanning.has(rootId)) return;
+		this.scanning.add(rootId);
+		try {
+			const known = new Map<string, { id: number; size: number; mtime: number; status: string }>();
+			for (const row of db
+				.prepare('SELECT id, path, size, mtime, status FROM photos WHERE root_id = ?')
+				.iterate(rootId) as IterableIterator<{ id: number; path: string; size: number; mtime: number; status: string }>) {
+				known.set(row.path, row);
+			}
+			const insert = db.prepare(
+				'INSERT INTO photos(root_id, path, size, mtime, taken_at, taken_src, status) VALUES(?, ?, ?, ?, ?, ?, ?)'
+			);
+			const update = db.prepare('UPDATE photos SET size = ?, mtime = ?, status = ?, error = NULL WHERE id = ?');
+			const seen = new Set<string>();
+			let batch: (() => void)[] = [];
+			const flush = () => {
+				if (!batch.length) return;
+				const ops = batch;
+				batch = [];
+				db.transaction(() => ops.forEach((op) => op()))();
+				this.kick();
+			};
+
+			const walk = async (dir: string) => {
+				let handle;
+				try {
+					handle = await opendir(dir);
+				} catch {
+					return;
+				}
+				for await (const entry of handle) {
+					if (entry.name.startsWith('.')) continue;
+					const full = join(dir, entry.name);
+					if (entry.isDirectory()) {
+						await walk(full);
+						continue;
+					}
+					if (!entry.isFile() || !EXTENSIONS.has(extname(entry.name).toLowerCase())) continue;
+					let st;
+					try {
+						st = await stat(full);
+					} catch {
+						continue;
+					}
+					seen.add(full);
+					const mtime = Math.floor(st.mtimeMs);
+					// Zero-byte files are cloud placeholders (e.g. Dropbox online-only): nothing to read yet.
+					const status = st.size === 0 ? 'offline' : 'pending';
+					const prev = known.get(full);
+					if (!prev) {
+						const named = dateFromName(entry.name);
+						batch.push(() =>
+							insert.run(rootId, full, st.size, mtime, named ?? localIso(st.mtime), named ? 'name' : 'mtime', status)
+						);
+					} else if (prev.size !== st.size || prev.mtime !== mtime) {
+						batch.push(() => update.run(st.size, mtime, status, prev.id));
+					}
+					if (batch.length >= 500) flush();
+				}
+			};
+			await walk(rootPath);
+			flush();
+
+			// Forget photos whose files are gone (only if the root itself is still reachable).
+			if (existsSync(rootPath)) {
+				const gone = [...known].filter(([path]) => !seen.has(path)).map(([, row]) => row.id);
+				if (gone.length) {
+					db.transaction(() => gone.forEach((id) => removePhoto(id)))();
+					invalidateCentroids();
+				}
+			}
+			db.prepare("UPDATE roots SET scanned_at = datetime('now') WHERE id = ?").run(rootId);
+		} catch (e) {
+			this.lastError = `Scan failed: ${(e as Error).message}`;
+		} finally {
+			this.scanning.delete(rootId);
+			this.kick();
+		}
+	}
+
+	// --- analysis loop -----------------------------------------------------------
+
+	private sleep(ms: number) {
+		return new Promise<void>((resolve) => {
+			const t = setTimeout(done, ms);
+			const self = this;
+			function done() {
+				clearTimeout(t);
+				if (self.wake === done) self.wake = null;
+				resolve();
+			}
+			this.wake = done;
+		});
+	}
+
+	private async loop() {
+		const next = db.prepare(
+			"SELECT id, path FROM photos WHERE status = 'pending' ORDER BY taken_at DESC LIMIT 1"
+		);
+		const geoBackfill = db.prepare("SELECT id, path FROM photos WHERE status = 'done' AND geo_scanned = 0 LIMIT 1");
+		const setGeo = db.prepare('UPDATE photos SET lat = ?, lon = ?, geo_scanned = 1 WHERE id = ?');
+		while (this.running) {
+			if (this.paused || !this.helperAvailable) {
+				this.stopHelper();
+				await this.sleep(60_000);
+				continue;
+			}
+			// GPS backfill for photos analysed before it was read. Metadata only, so it goes first.
+			const old = geoBackfill.get() as PhotoRow | undefined;
+			if (old) {
+				this.current = old.path;
+				try {
+					const r = await this.runHelper(old, true);
+					setGeo.run(r.ok ? (r.lat ?? null) : null, r.ok ? (r.lon ?? null) : null, old.id);
+				} catch {
+					setGeo.run(null, null, old.id);
+					this.stopHelper();
+				}
+				continue;
+			}
+			const photo = next.get() as PhotoRow | undefined;
+			if (!photo) {
+				this.current = null;
+				this.stopHelper(); // free the helper's memory while idle
+				await this.sleep(60_000);
+				continue;
+			}
+			this.current = photo.path;
+			try {
+				const result = await this.runHelper(photo);
+				if (result.ok) await this.store(photo, result);
+				else markError(photo.id, result.error ?? 'analysis failed');
+			} catch (e) {
+				markError(photo.id, (e as Error).message);
+				this.stopHelper();
+			}
+			this.recent.push(Date.now());
+			if (this.recent.length > 30) this.recent.shift();
+			const delay = MODE_DELAY_MS[this.mode] ?? 0;
+			if (delay) await new Promise((r) => setTimeout(r, delay));
+		}
+	}
+
+	private ensureHelper(): ChildProcessWithoutNullStreams {
+		const mode = this.mode;
+		if (this.helper && this.helperMode === mode) return this.helper;
+		this.stopHelper();
+		// taskpolicy -b: macOS background QoS, so the scheduler yields to everything else.
+		const child =
+			mode === 'gentle'
+				? spawn('/usr/sbin/taskpolicy', ['-b', HELPER], { stdio: ['pipe', 'pipe', 'pipe'] })
+				: spawn(HELPER, [], { stdio: ['pipe', 'pipe', 'pipe'] });
+		child.stderr.resume(); // Vision logs noise to stderr
+		createInterface({ input: child.stdout }).on('line', (line) => {
+			try {
+				const result = JSON.parse(line) as HelperResult;
+				const cb = this.waiting;
+				this.waiting = null;
+				cb?.(result);
+			} catch {
+				/* not a result line */
+			}
+		});
+		const onExit = () => {
+			if (this.helper !== child) return;
+			this.helper = null;
+			const cb = this.waiting;
+			this.waiting = null;
+			cb?.({ id: -1, ok: false, error: 'helper exited unexpectedly' });
+		};
+		child.on('exit', onExit);
+		child.on('error', onExit);
+		child.stdin.on('error', () => {});
+		this.helper = child;
+		this.helperMode = mode;
+		return child;
+	}
+
+	private stopHelper() {
+		const child = this.helper;
+		this.helper = null;
+		this.helperMode = null;
+		if (child) {
+			child.stdin.end();
+			child.kill();
+		}
+	}
+
+	private runHelper(photo: PhotoRow, metaOnly = false): Promise<HelperResult> {
+		const child = this.ensureHelper();
+		return new Promise((resolve, reject) => {
+			const timer = setTimeout(() => {
+				this.waiting = null;
+				reject(new Error('analysis timed out'));
+			}, JOB_TIMEOUT_MS);
+			this.waiting = (r) => {
+				clearTimeout(timer);
+				resolve(r);
+			};
+			child.stdin.write(
+				JSON.stringify({
+					id: photo.id,
+					path: photo.path,
+					thumb: join(THUMB_DIR, `${photo.id}.jpg`),
+					faceDir: FACE_DIR,
+					metaOnly
+				}) + '\n'
+			);
+		});
+	}
+
+	private async store(photo: PhotoRow, r: HelperResult) {
+		// Embeddings first (async), then one synchronous transaction for all writes.
+		const faces: { f: NonNullable<HelperResult['faces']>[number]; vec: Float32Array | null }[] = [];
+		for (const f of r.faces ?? []) {
+			faces.push({ f, vec: await embed(Buffer.from(f.crop, 'base64')) });
+		}
+		const text = (r.text ?? []).join('\n').trim();
+
+		db.transaction(() => {
+			clearAnalysis(photo.id, false);
+			const addTag = db.prepare(
+				'INSERT INTO photo_tags(photo_id, tag_id, confidence) VALUES(?, ?, ?) ON CONFLICT DO UPDATE SET confidence = max(confidence, excluded.confidence)'
+			);
+			for (const label of r.labels ?? []) {
+				if (label.confidence < LABEL_MIN_CONFIDENCE) continue;
+				const tag = classifyLabel(label.name);
+				if (tag) addTag.run(photo.id, tagId(tag.type, tag.name), label.confidence);
+			}
+			if (text.length >= MIN_TEXT_CHARS) {
+				addTag.run(photo.id, tagId('text', 'has text'), 1);
+				db.prepare('INSERT INTO photo_text(rowid, body) VALUES(?, ?)').run(photo.id, text);
+			}
+			const addFace = db.prepare(
+				'INSERT INTO faces(photo_id, idx, tag_id, x, y, w, h, quality, embedding) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)'
+			);
+			const used = new Set<number>();
+			// Best faces first so they claim their person before blurrier ones.
+			for (const { f, vec } of faces.sort((a, b) => b.f.quality - a.f.quality)) {
+				const person = vec ? assignPerson(vec, f.quality, used) : null;
+				if (person != null) {
+					used.add(person);
+					addTag.run(photo.id, person, 1);
+				}
+				const [x, y, w, h] = f.bbox;
+				addFace.run(photo.id, f.index, person, x, y, w, h, f.quality, vec ? toBlob(vec) : null);
+			}
+			if (r.takenAt) {
+				db.prepare("UPDATE photos SET taken_at = ?, taken_src = 'exif' WHERE id = ?").run(r.takenAt, photo.id);
+			}
+			db.prepare(
+				"UPDATE photos SET status = 'done', error = NULL, width = ?, height = ?, lat = ?, lon = ?, geo_scanned = 1, analysed_at = datetime('now') WHERE id = ?"
+			).run(r.width ?? null, r.height ?? null, r.lat ?? null, r.lon ?? null, photo.id);
+		})();
+	}
+}
+
+function markError(id: number, message: string) {
+	db.prepare("UPDATE photos SET status = 'error', error = ? WHERE id = ?").run(message, id);
+}
+
+/** Remove derived data for a photo (tags, faces, text, cached files). */
+function clearAnalysis(id: number, files: boolean) {
+	const faces = db.prepare('SELECT idx FROM faces WHERE photo_id = ?').all(id) as { idx: number }[];
+	db.prepare('DELETE FROM photo_tags WHERE photo_id = ?').run(id);
+	db.prepare('DELETE FROM faces WHERE photo_id = ?').run(id);
+	db.prepare('DELETE FROM photo_text WHERE rowid = ?').run(id);
+	if (files) {
+		for (const f of faces) rmSync(join(FACE_DIR, `${id}_${f.idx}.jpg`), { force: true });
+		rmSync(join(THUMB_DIR, `${id}.jpg`), { force: true });
+		rmSync(join(PREVIEW_DIR, `${id}.jpg`), { force: true });
+	}
+}
+
+function removePhoto(id: number) {
+	clearAnalysis(id, true);
+	db.prepare('DELETE FROM photos WHERE id = ?').run(id);
+}
+
+/** Remove a library folder from the index. Source files are untouched. */
+export function removeRoot(rootId: number) {
+	const ids = db.prepare('SELECT id FROM photos WHERE root_id = ?').all(rootId) as { id: number }[];
+	db.transaction(() => {
+		ids.forEach((row) => removePhoto(row.id));
+		db.prepare('DELETE FROM roots WHERE id = ?').run(rootId);
+		db.prepare(
+			"DELETE FROM tags WHERE type = 'person' AND id NOT IN (SELECT DISTINCT tag_id FROM faces WHERE tag_id IS NOT NULL)"
+		).run();
+	})();
+	invalidateCentroids();
+}
+
+export function retryErrors() {
+	db.prepare("UPDATE photos SET status = 'pending', error = NULL WHERE status = 'error'").run();
+	worker.kick();
+}
+
+export function status() {
+	const counts = Object.fromEntries(
+		(db.prepare('SELECT status, COUNT(*) n FROM photos GROUP BY status').all() as { status: string; n: number }[]).map(
+			(r) => [r.status, r.n]
+		)
+	);
+	const recent = worker.recent;
+	const perMinute =
+		recent.length >= 2 && Date.now() - recent[recent.length - 1] < 30_000
+			? ((recent.length - 1) * 60_000) / (recent[recent.length - 1] - recent[0])
+			: 0;
+	return {
+		counts: { pending: 0, done: 0, error: 0, offline: 0, ...counts },
+		paused: worker.paused,
+		mode: worker.mode,
+		scanning: worker.isScanning,
+		current: worker.current ? basename(worker.current) : null,
+		perMinute: Math.round(perMinute),
+		helperAvailable: worker.helperAvailable,
+		faceModelAvailable: faceModelAvailable(),
+		lastError: worker.lastError
+	};
+}
+
+const g = globalThis as unknown as { __photomapWorker?: Worker };
+export const worker = (g.__photomapWorker ??= new Worker());
