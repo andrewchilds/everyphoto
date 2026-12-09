@@ -305,6 +305,26 @@
 		return isNaN(d.getTime()) ? key : d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
 	}
 	let filtersHeight = $state(0);
+
+	// Thumbnail row height, remembered per browser.
+	const TILE = { min: 110, max: 280, initial: 170, key: 'photomap.tileSize' };
+	function storedTileSize(): number {
+		try {
+			const n = Number(localStorage.getItem(TILE.key));
+			if (n >= TILE.min && n <= TILE.max) return n;
+		} catch {
+			// storage unavailable
+		}
+		return TILE.initial;
+	}
+	let tileSize = $state(storedTileSize());
+	$effect(() => {
+		try {
+			localStorage.setItem(TILE.key, String(tileSize));
+		} catch {
+			// storage unavailable
+		}
+	});
 	const aspect = (p: Photo) => (p.width && p.height ? Math.min(Math.max(p.width / p.height, 0.5), 2.5) : 1);
 </script>
 
@@ -424,6 +444,9 @@
 	{#if stale}
 		<button class="link" type="button" onclick={refresh}>More photos indexed. Refresh</button>
 	{/if}
+	{#if photos.length}
+		<input class="size" type="range" min={TILE.min} max={TILE.max} step="10" aria-label="Thumbnail size" title="Thumbnail size" bind:value={tileSize} />
+	{/if}
 </div>
 
 {#if visibleFacets.length && total > 0}
@@ -435,7 +458,7 @@
 {/if}
 
 {#if photos.length}
-	<div style="--filters-h: {filtersHeight}px">
+	<div style="--filters-h: {filtersHeight}px; --tile-h: {tileSize}px">
 		{#each months as month (month.key)}
 			<section class="month">
 				<h2>{month.label}</h2>
@@ -444,7 +467,7 @@
 						<button
 							type="button"
 							class="tile"
-							style="flex-grow: {aspect(photo) * 100}; flex-basis: {aspect(photo) * 170}px"
+							style="flex-grow: {aspect(photo) * 100}; flex-basis: {aspect(photo) * tileSize}px"
 							title={formatDate(photo.taken_at)}
 							onclick={() => (openIndex = month.start + j)}
 						>
@@ -615,7 +638,8 @@
 	}
 	.colors button:hover { transform: scale(1.15); }
 	.colors button[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent); }
-	.summary { display: flex; gap: 16px; align-items: baseline; margin: 4px 0 8px; color: var(--muted); font-variant-numeric: tabular-nums; }
+	.summary { display: flex; gap: 16px; align-items: center; min-height: 20px; margin: 4px 0 8px; color: var(--muted); font-variant-numeric: tabular-nums; }
+	.size { width: 120px; margin: 0 0 0 auto; accent-color: var(--accent); cursor: pointer; }
 	.link { border: 0; background: none; color: var(--accent); cursor: pointer; padding: 0; }
 	.error { color: var(--danger); }
 	/* One row: chips that don't fit wrap onto a second line, which the fixed height clips.
@@ -640,15 +664,18 @@
 	}
 	.grid { display: flex; flex-wrap: wrap; gap: 4px; }
 	.tile {
-		height: 170px;
+		height: var(--tile-h, 170px);
 		padding: 0;
 		border: 0;
 		background: var(--hover);
-		border-radius: 3px;
+		border-radius: 6px;
 		overflow: hidden;
 		cursor: zoom-in;
 		min-width: 0;
+		opacity: 0.9;
+		transition: opacity 180ms;
 	}
+	.tile:hover, .tile:focus-visible { opacity: 1; }
 	.tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
 	.filler { flex-grow: 100000; }
 	.more, .empty { text-align: center; color: var(--muted); padding: 40px 0; }
