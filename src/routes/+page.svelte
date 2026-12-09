@@ -181,15 +181,6 @@
 		setParams({ q: parsed.text || null }, true);
 	}
 
-	function clearText() {
-		clearTimeout(qTimer);
-		input = '';
-		syncedQ = '';
-		highlight = -1;
-		if (q) setParams({ q: null }, true);
-		inputEl?.focus();
-	}
-
 	function onInput() {
 		pickerOpen = true;
 		// Enter searches text unless the user is explicitly typing a tag ("person:eli").
@@ -242,7 +233,9 @@
 	function clearAll() {
 		clearTimeout(qTimer);
 		input = '';
-		void goto('/');
+		highlight = -1;
+		if (hasFilter) void goto('/');
+		inputEl?.focus();
 	}
 
 	function applyGeo(next: Geo | null) {
@@ -340,8 +333,8 @@
 				onblur={() => setTimeout(() => (pickerOpen = false), 150)}
 				onkeydown={onKey}
 			/>
-			{#if input}
-				<button class="clear" type="button" aria-label="Clear search text" onmousedown={(e) => e.preventDefault()} onclick={clearText}>×</button>
+			{#if input || hasFilter}
+				<button class="clear" type="button" aria-label="Clear all filters" title="Clear all filters" onmousedown={(e) => e.preventDefault()} onclick={clearAll}>×</button>
 			{/if}
 			{#if pickerOpen && suggestions.length}
 				<ul class="suggestions">
@@ -418,9 +411,6 @@
 	{/if}
 
 	<button class="btn" class:active={geo != null} type="button" onclick={() => (locationOpen = true)}>Location…</button>
-	{#if hasFilter}
-		<button class="btn clear-all" type="button" onclick={clearAll}>Clear</button>
-	{/if}
 </section>
 
 <div class="summary">
@@ -526,8 +516,6 @@
 	.tagbox, .filters :global(.btn) { box-sizing: border-box; min-height: 34px; }
 	.filters :global(.btn) { white-space: nowrap; }
 	.filters .btn.active { border-color: var(--accent); }
-	.clear-all { border-color: transparent; background: none; color: var(--muted); }
-	.clear-all:hover { color: var(--fg); }
 	.picker { position: relative; flex: 1 1 120px; min-width: 0; display: flex; align-items: center; }
 	.picker input { border: 0; background: none; flex: 1; min-width: 0; box-sizing: border-box; padding: 4px; }
 	.clear {
