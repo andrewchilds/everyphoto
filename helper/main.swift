@@ -20,7 +20,7 @@ import UniformTypeIdentifiers
 import Vision
 
 let workingMaxPixel = 2560
-let thumbMaxPixel = 480
+let thumbMaxPixel = 320
 let faceSize = 112
 let minFacePixels: CGFloat = 48
 
@@ -266,7 +266,7 @@ func analyse(_ job: [String: Any]) throws -> [String: Any] {
     }
 
     if let thumbPath = job["thumb"] as? String, let thumb = scaled(image, maxPixel: thumbMaxPixel) {
-        writeJPEG(thumb, to: thumbPath, quality: 0.8)
+        writeJPEG(thumb, to: thumbPath, quality: 0.7)
     }
 
     let classify = VNClassifyImageRequest()
