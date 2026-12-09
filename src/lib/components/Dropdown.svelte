@@ -1,0 +1,119 @@
+<script lang="ts">
+	import type { Snippet } from 'svelte';
+
+	// A button that opens a panel below it. The panel's content is up to the caller; buttons
+	// inside it can be walked with the arrow keys.
+	let {
+		label,
+		children,
+		active = false,
+		ariaLabel
+	}: {
+		label: Snippet;
+		children: Snippet<[close: () => void]>;
+		/** Marks the button as holding a filter that is in effect. */
+		active?: boolean;
+		ariaLabel?: string;
+	} = $props();
+
+	let open = $state(false);
+	let alignRight = $state(false);
+	let root = $state<HTMLElement>();
+	let trigger = $state<HTMLButtonElement>();
+	let panel = $state<HTMLElement>();
+
+	function close() {
+		open = false;
+	}
+
+	// Open towards whichever side keeps the panel on screen.
+	$effect(() => {
+		if (!open || !trigger || !panel) return;
+		const left = trigger.getBoundingClientRect().left;
+		alignRight = left + panel.offsetWidth > document.documentElement.clientWidth - 8;
+	});
+
+	function items(): HTMLElement[] {
+		return [...(panel?.querySelectorAll<HTMLElement>('button:not(:disabled)') ?? [])];
+	}
+
+	function onKey(e: KeyboardEvent) {
+		if (e.key === 'Escape' && open) {
+			close();
+			trigger?.focus();
+			e.stopPropagation();
+		} else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+			// Leave the arrow keys to date inputs and the like.
+			if (e.target instanceof HTMLInputElement) return;
+			e.preventDefault();
+			if (!open) {
+				open = true;
+				// The panel is rendered on the next tick.
+				requestAnimationFrame(() => (panel?.querySelector<HTMLElement>('[aria-current], [aria-pressed="true"]') ?? items()[0])?.focus());
+				return;
+			}
+			const all = items();
+			const at = all.indexOf(document.activeElement as HTMLElement);
+			const step = e.key === 'ArrowDown' ? 1 : -1;
+			all[at < 0 ? (step > 0 ? 0 : all.length - 1) : (at + step + all.length) % all.length]?.focus();
+		}
+	}
+
+	function onFocusOut(e: FocusEvent) {
+		// A null relatedTarget is a native picker or the window losing focus, not a move elsewhere.
+		if (e.relatedTarget instanceof Node && !root?.contains(e.relatedTarget)) close();
+	}
+
+	function onDocPointer(e: PointerEvent) {
+		if (open && e.target instanceof Node && !root?.contains(e.target)) close();
+	}
+</script>
+
+<svelte:document onpointerdown={onDocPointer} />
+
+<!-- svelte-ignore a11y_no_static_element_interactions -->
+<div class="dropdown" bind:this={root} onkeydown={onKey} onfocusout={onFocusOut}>
+	<button
+		class="btn trigger"
+		class:active
+		type="button"
+		aria-haspopup="true"
+		aria-expanded={open}
+		aria-label={ariaLabel}
+		bind:this={trigger}
+		onclick={() => (open = !open)}
+	>
+		{@render label()}
+		<svg class="chevron" viewBox="0 0 10 6" width="10" height="6" aria-hidden="true">
+			<path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+		</svg>
+	</button>
+	{#if open}
+		<div class="panel" class:right={alignRight} bind:this={panel}>
+			{@render children(close)}
+		</div>
+	{/if}
+</div>
+
+<style>
+	.dropdown { position: relative; display: inline-flex; }
+	.trigger { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+	.trigger.active { border-color: var(--accent); }
+	.chevron { flex: none; color: var(--muted); transition: transform 0.12s; }
+	.trigger[aria-expanded='true'] .chevron { transform: rotate(180deg); }
+	.panel {
+		position: absolute;
+		top: calc(100% + 6px);
+		left: 0;
+		z-index: 6;
+		box-sizing: border-box;
+		min-width: 100%;
+		max-width: calc(100vw - 16px);
+		padding: 4px;
+		background: var(--surface);
+		border: 1px solid var(--line);
+		border-radius: 8px;
+		box-shadow: 0 6px 24px rgb(0 0 0 / 0.15);
+	}
+	.panel.right { left: auto; right: 0; }
+</style>

@@ -3,6 +3,7 @@
 	import { page } from '$app/state';
 	import { api, parseGeo, rangeDates, formatDate, TAG_TYPES, type Geo, type Photo, type Tag } from '#lib/client.ts';
 	import { COLORS } from '#lib/colors.ts';
+	import Dropdown from '#lib/components/Dropdown.svelte';
 	import LocationDialog from '#lib/components/LocationDialog.svelte';
 	import Lightbox from '#lib/components/Lightbox.svelte';
 	import TagChip from '#lib/components/TagChip.svelte';
@@ -249,9 +250,29 @@
 		setParams({ geo: next ? `${next.lat},${next.lon},${next.km}` : null });
 	}
 
-	function onRange(e: Event) {
-		const value = (e.currentTarget as HTMLSelectElement).value;
-		setParams({ range: value === 'all' ? null : value, ...(value === 'custom' ? {} : { from: null, to: null }) });
+	const PRESETS = [
+		{ value: 'all', label: 'All time' },
+		{ value: '30d', label: 'Last 30 days' },
+		{ value: '12m', label: 'Last 12 months' }
+	];
+	const shortDate = (ymd: string) =>
+		new Date(`${ymd}T00:00:00`).toLocaleDateString(undefined, { dateStyle: 'medium' });
+	let rangeLabel = $derived.by(() => {
+		if (range === 'custom') {
+			if (from && to) return `${shortDate(from)} – ${shortDate(to)}`;
+			if (from) return `Since ${shortDate(from)}`;
+			if (to) return `Until ${shortDate(to)}`;
+			return 'Custom range';
+		}
+		return PRESETS.find((p) => p.value === range)?.label ?? range.match(/^y(\d{4})$/)?.[1] ?? 'All time';
+	});
+
+	function setRange(value: string) {
+		setParams({ range: value === 'all' ? null : value, from: null, to: null });
+	}
+	function setCustom(key: 'from' | 'to', value: string) {
+		const dates = { from, to, [key]: value };
+		setParams({ range: dates.from || dates.to ? 'custom' : null, from: dates.from || null, to: dates.to || null });
 	}
 
 	// --- infinite scroll ---
@@ -264,7 +285,7 @@
 	}
 
 	let hasFilter = $derived(selectedIds.length > 0 || range !== 'all' || q !== '' || geo != null);
-	// Colours have their own swatch row, so they stay out of the facet strip.
+	// Colours have their own menu, so they stay out of the facet strip.
 	let visibleFacets = $derived(
 		facets.filter((t) => t.type !== 'color' && !selectedIds.includes(t.id)).slice(0, 24)
 	);
@@ -273,6 +294,7 @@
 			.map((name) => allTags.find((t) => t.type === 'color' && t.name === name))
 			.filter((t) => t != null)
 	);
+	let selectedColors = $derived(colorTags.filter((t) => selectedIds.includes(t.id)));
 	// Photos arrive newest first, so months are contiguous runs. `start` is the index of the
 	// month's first photo in `photos`, which is what the lightbox navigates.
 	let months = $derived.by(() => {
@@ -337,40 +359,67 @@
 		</div>
 	</div>
 
-	<select aria-label="Date range" value={range} onchange={onRange}>
-		<option value="all">All time</option>
-		<option value="30d">Last 30 days</option>
-		<option value="12m">Last 12 months</option>
-		{#each years as y}
-			<option value="y{y.year}">{y.year} ({y.count.toLocaleString()})</option>
-		{/each}
-		<option value="custom">Custom range…</option>
-	</select>
-	{#if range === 'custom'}
-		<input type="date" aria-label="From date" value={from} onchange={(e) => setParams({ from: e.currentTarget.value || null })} />
-		<input type="date" aria-label="To date" value={to} onchange={(e) => setParams({ to: e.currentTarget.value || null })} />
-	{/if}
+	<Dropdown ariaLabel="Date range: {rangeLabel}" active={range !== 'all'}>
+		{#snippet label()}{rangeLabel}{/snippet}
+		{#snippet children(close)}
+			<div class="menu">
+				{#each PRESETS as p (p.value)}
+					<button type="button" aria-current={range === p.value ? 'true' : undefined} onclick={() => (setRange(p.value), close())}>
+						{p.label}
+					</button>
+				{/each}
+				{#if years.length}
+					<hr />
+					<div class="years">
+						{#each years as y (y.year)}
+							<button type="button" aria-current={range === `y${y.year}` ? 'true' : undefined} onclick={() => (setRange(`y${y.year}`), close())}>
+								{y.year}
+								<span class="muted n">{y.count.toLocaleString()}</span>
+							</button>
+						{/each}
+					</div>
+				{/if}
+				<hr />
+				<div class="custom" class:on={range === 'custom'}>
+					<label>From <input type="date" value={from} max={to || undefined} onchange={(e) => setCustom('from', e.currentTarget.value)} /></label>
+					<label>To <input type="date" value={to} min={from || undefined} onchange={(e) => setCustom('to', e.currentTarget.value)} /></label>
+				</div>
+			</div>
+		{/snippet}
+	</Dropdown>
 
 	{#if colorTags.length}
-		<div class="colors" role="group" aria-label="Filter by color">
-			{#each colorTags as tag (tag.id)}
-				<button
-					type="button"
-					style:background={COLORS[tag.name]}
-					aria-label={tag.name}
-					aria-pressed={selectedIds.includes(tag.id)}
-					title="{tag.name} ({tag.count.toLocaleString()})"
-					onclick={() => toggleTag(tag.id)}
-				></button>
-			{/each}
-		</div>
+		<Dropdown ariaLabel="Filter by color" active={selectedColors.length > 0}>
+			{#snippet label()}
+				Color
+				{#if selectedColors.length}
+					<span class="dots">
+						{#each selectedColors as tag (tag.id)}
+							<span style:background={COLORS[tag.name]}></span>
+						{/each}
+					</span>
+				{/if}
+			{/snippet}
+			{#snippet children()}
+				<div class="colors">
+					{#each colorTags as tag (tag.id)}
+						<button
+							type="button"
+							style:background={COLORS[tag.name]}
+							aria-label={tag.name}
+							aria-pressed={selectedIds.includes(tag.id)}
+							title="{tag.name} ({tag.count.toLocaleString()})"
+							onclick={() => toggleTag(tag.id)}
+						></button>
+					{/each}
+				</div>
+			{/snippet}
+		</Dropdown>
 	{/if}
 
-	{#if !geo}
-		<button class="btn" type="button" onclick={() => (locationOpen = true)}>Location…</button>
-	{/if}
+	<button class="btn" class:active={geo != null} type="button" onclick={() => (locationOpen = true)}>Location…</button>
 	{#if hasFilter}
-		<button class="btn" type="button" onclick={clearAll}>Clear</button>
+		<button class="btn clear-all" type="button" onclick={clearAll}>Clear</button>
 	{/if}
 </section>
 
@@ -470,11 +519,17 @@
 		background: var(--surface);
 		border: 1px solid var(--line);
 		border-radius: 8px;
-		padding: 4px 6px;
+		padding: 2px 6px;
 		min-width: 0;
 	}
-	.picker { position: relative; flex: 1 1 200px; min-width: 0; display: flex; align-items: center; }
-	.picker input { border: 0; background: none; flex: 1; min-width: 0; box-sizing: border-box; padding: 5px 4px; }
+	/* Every control in the bar is the same height as a one-line search box. */
+	.tagbox, .filters :global(.btn) { box-sizing: border-box; min-height: 34px; }
+	.filters :global(.btn) { white-space: nowrap; }
+	.filters .btn.active { border-color: var(--accent); }
+	.clear-all { border-color: transparent; background: none; color: var(--muted); }
+	.clear-all:hover { color: var(--fg); }
+	.picker { position: relative; flex: 1 1 120px; min-width: 0; display: flex; align-items: center; }
+	.picker input { border: 0; background: none; flex: 1; min-width: 0; box-sizing: border-box; padding: 4px; }
 	.clear {
 		flex: none;
 		width: 22px;
@@ -524,10 +579,46 @@
 	.swatch.theme { background: var(--theme); }
 	.swatch.text { background: var(--text-tag); }
 	.swatch.color { box-shadow: 0 0 0 1px var(--line); }
-	.colors { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-height: 33px; padding: 0 2px; }
+	.menu { display: flex; flex-direction: column; min-width: 200px; }
+	.menu button {
+		display: flex;
+		gap: 12px;
+		align-items: center;
+		border: 0;
+		background: none;
+		padding: 6px 8px 6px 26px;
+		border-radius: 5px;
+		text-align: left;
+		white-space: nowrap;
+		cursor: pointer;
+	}
+	.menu button:hover, .menu button:focus-visible { background: var(--hover); }
+	/* Tick on the range in effect. */
+	.menu button[aria-current] { position: relative; font-weight: 600; }
+	.menu button[aria-current]::before {
+		content: '';
+		position: absolute;
+		left: 9px;
+		top: 50%;
+		width: 4px;
+		height: 8px;
+		margin-top: -6px;
+		border: solid var(--accent);
+		border-width: 0 2px 2px 0;
+		transform: rotate(45deg);
+	}
+	.menu .n { margin-left: auto; font-weight: 400; font-variant-numeric: tabular-nums; }
+	.menu hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid var(--line); }
+	.years { display: flex; flex-direction: column; max-height: 232px; overflow-y: auto; }
+	.custom { display: grid; gap: 6px; padding: 4px 8px 6px; }
+	.custom label { display: grid; grid-template-columns: 40px 1fr; align-items: center; color: var(--muted); font-size: 13px; }
+	.custom.on input { border-color: var(--accent); }
+	.dots { display: inline-flex; gap: 3px; }
+	.dots span { width: 10px; height: 10px; border-radius: 50%; box-shadow: 0 0 0 1px var(--line); }
+	.colors { display: grid; grid-template-columns: repeat(6, 22px); gap: 10px; padding: 8px; }
 	.colors button {
-		width: 18px;
-		height: 18px;
+		width: 22px;
+		height: 22px;
 		padding: 0;
 		border: 0;
 		border-radius: 50%;
@@ -535,7 +626,7 @@
 		cursor: pointer;
 	}
 	.colors button:hover { transform: scale(1.15); }
-	.colors button[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent); }
+	.colors button[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent); }
 	.summary { display: flex; gap: 16px; align-items: baseline; margin: 4px 0 8px; color: var(--muted); font-variant-numeric: tabular-nums; }
 	.link { border: 0; background: none; color: var(--accent); cursor: pointer; padding: 0; }
 	.error { color: var(--danger); }
