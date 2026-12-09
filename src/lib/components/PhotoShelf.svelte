@@ -151,12 +151,14 @@
 					{/snippet}
 				</Dropdown>
 			</div>
-			{#if detail.lat != null && detail.lon != null}
-				<p class="meta">
-					<a href="/?geo={detail.lat.toFixed(5)},{detail.lon.toFixed(5)},1" onclick={onclose}>Photos within 1 km of here</a>
-					<span class="muted">· {detail.lat.toFixed(4)}, {detail.lon.toFixed(4)}</span>
-				</p>
-			{/if}
+			{@const day = detail.taken_at.slice(0, 10)}
+			<p class="meta from">
+				Photos from
+				{#if detail.lat != null && detail.lon != null}
+					<a href="/?geo={detail.lat.toFixed(5)},{detail.lon.toFixed(5)},1" title="{detail.lat.toFixed(4)}, {detail.lon.toFixed(4)}" onclick={onclose}>1 km of here</a>
+				{/if}
+				<a href="/?range=custom&from={day}&to={day}" onclick={onclose}>this day</a>
+			</p>
 
 			{#if detail.faces.length}
 				<h2>People</h2>
@@ -261,7 +263,15 @@
 	.zoom img { max-width: 100%; max-height: 100vh; object-fit: contain; }
 	.path { font-size: 12px; overflow-wrap: anywhere; margin: 12px 0 4px; }
 	.meta { font-size: 12px; margin: 0 0 12px; }
-	.meta a { color: var(--accent); }
+	.from { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+	.from a {
+		padding: 2px 8px;
+		border: 1px solid var(--line);
+		border-radius: 999px;
+		color: var(--accent);
+		text-decoration: none;
+	}
+	.from a:hover { background: var(--hover); }
 	.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 	.actions + .meta { margin-top: 12px; }
 	.dots { font-size: 16px; line-height: 1; }
