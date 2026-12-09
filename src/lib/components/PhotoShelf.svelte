@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { api, formatDate, TAG_TYPES, type Photo, type PhotoDetail } from '#lib/client.ts';
+	import { cubicOut } from 'svelte/easing';
+	import { fly } from 'svelte/transition';
 	import TagChip from './TagChip.svelte';
 
 	let {
@@ -21,6 +23,9 @@
 	let detail = $state<PhotoDetail | null>(null);
 	let failed = $state<string | null>(null);
 	let photo = $derived(photos[index]);
+	let zoomed = $state(false);
+	// Slides in from the right edge; instant for people who ask for reduced motion.
+	const slide = { x: '100%', opacity: 1, easing: cubicOut, duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 180 };
 
 	async function load(id: number) {
 		try {
@@ -48,8 +53,10 @@
 			if (e.key === 'Escape') (e.target as HTMLElement).blur();
 			return;
 		}
-		if (e.key === 'Escape') onclose();
-		else if (e.key === 'ArrowLeft') step(-1);
+		if (e.key === 'Escape') {
+			if (zoomed) zoomed = false;
+			else onclose();
+		} else if (e.key === 'ArrowLeft') step(-1);
 		else if (e.key === 'ArrowRight') step(1);
 	}
 
@@ -70,20 +77,30 @@
 
 <svelte:window onkeydown={onkey} />
 
-<div class="overlay" role="dialog" aria-modal="true" aria-label="Photo viewer">
-	<div class="stage">
-		<button class="nav prev" type="button" aria-label="Previous photo" disabled={index === 0} onclick={() => step(-1)}>‹</button>
+<!-- A panel beside the photo grid: the photo on top, its details underneath. -->
+<aside aria-label="Selected photo" transition:fly|global={slide}>
+	<div class="top">
+		<button class="btn icon" type="button" aria-label="Previous photo" disabled={index === 0} onclick={() => step(-1)}>‹</button>
+		<button class="btn icon" type="button" aria-label="Next photo" disabled={index >= photos.length - 1} onclick={() => step(1)}>›</button>
+		<strong>{formatDate(detail?.taken_at ?? photo.taken_at)}</strong>
+		<button class="btn icon close" type="button" aria-label="Close" onclick={onclose}>×</button>
+	</div>
+
+	<!-- The thumbnail fills in behind the full image while it loads. -->
+	<button
+		class="photo"
+		type="button"
+		aria-label="View full screen"
+		style:aspect-ratio={photo.width && photo.height ? `${photo.width} / ${photo.height}` : '4 / 3'}
+		style:background-image="url(/api/photos/{photo.id}/thumb)"
+		onclick={() => (zoomed = true)}
+	>
 		{#key photo.id}
 			<img src="/api/photos/{photo.id}/image" alt="Photo from {formatDate(photo.taken_at)}" />
 		{/key}
-		<button class="nav next" type="button" aria-label="Next photo" disabled={index >= photos.length - 1} onclick={() => step(1)}>›</button>
-	</div>
+	</button>
 
-	<aside>
-		<div class="top">
-			<strong>{formatDate(detail?.taken_at ?? photo.taken_at)}</strong>
-			<button class="btn" type="button" onclick={onclose}>Close</button>
-		</div>
+	<div class="details">
 		{#if failed}<p class="error">{failed}</p>{/if}
 		{#if detail}
 			<p class="path">{detail.path}</p>
@@ -139,38 +156,67 @@
 				<pre>{detail.text}</pre>
 			{/if}
 		{/if}
-	</aside>
-</div>
+	</div>
+</aside>
+
+{#if zoomed}
+	<button class="zoom" type="button" aria-label="Close full screen view" onclick={() => (zoomed = false)}>
+		{#key photo.id}
+			<img src="/api/photos/{photo.id}/image" alt="Photo from {formatDate(photo.taken_at)}" />
+		{/key}
+	</button>
+{/if}
 
 <style>
-	.overlay {
+	aside {
+		position: fixed;
+		top: var(--header-h, 0px);
+		right: 0;
+		bottom: 0;
+		z-index: 5;
+		box-sizing: border-box;
+		width: var(--shelf-w, 440px);
+		overflow-y: auto;
+		background: var(--surface);
+		border-left: 1px solid var(--line);
+	}
+	.top {
+		position: sticky;
+		top: 0;
+		z-index: 1;
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		padding: 10px 12px;
+		background: var(--surface);
+	}
+	.top strong { margin-left: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.icon { width: 30px; height: 30px; padding: 0; font-size: 18px; line-height: 1; flex: none; }
+	.close { margin-left: auto; }
+	.photo {
+		display: block;
+		width: 100%;
+		max-height: 60vh;
+		padding: 0;
+		border: 0;
+		background: var(--hover) center / contain no-repeat;
+		cursor: zoom-in;
+	}
+	.photo img { display: block; width: 100%; height: 100%; object-fit: contain; }
+	.details { padding: 4px 16px 20px; }
+	.zoom {
 		position: fixed;
 		inset: 0;
 		z-index: 20;
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) 340px;
-		background: #0c0c0d;
-	}
-	.stage { position: relative; display: flex; align-items: center; justify-content: center; min-height: 0; min-width: 0; }
-	.stage img { max-width: 100%; max-height: 100vh; object-fit: contain; }
-	.nav {
-		position: absolute;
-		top: 50%;
-		transform: translateY(-50%);
-		width: 44px;
-		height: 64px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		padding: 0;
 		border: 0;
-		border-radius: 6px;
-		background: rgb(0 0 0 / 0.45);
-		color: #fff;
-		font-size: 30px;
-		cursor: pointer;
+		background: #0c0c0d;
+		cursor: zoom-out;
 	}
-	.nav:disabled { opacity: 0.25; cursor: default; }
-	.prev { left: 12px; }
-	.next { right: 12px; }
-	aside { background: var(--surface); padding: 16px; overflow-y: auto; border-left: 1px solid var(--line); }
-	.top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+	.zoom img { max-width: 100%; max-height: 100vh; object-fit: contain; }
 	.path { font-size: 12px; overflow-wrap: anywhere; margin: 12px 0 4px; }
 	.meta { font-size: 12px; margin: 0 0 12px; }
 	.meta a { color: var(--accent); }
@@ -184,8 +230,6 @@
 	pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 12px; margin: 0; color: var(--muted); }
 	.error { color: var(--danger); }
 	@media (max-width: 800px) {
-		.overlay { grid-template-columns: 1fr; grid-template-rows: 55vh 1fr; }
-		.stage img { max-height: 55vh; }
-		aside { border-left: 0; border-top: 1px solid var(--line); }
+		aside { left: 0; width: auto; border-left: 0; }
 	}
 </style>

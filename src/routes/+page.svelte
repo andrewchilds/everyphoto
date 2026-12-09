@@ -5,7 +5,7 @@
 	import { COLORS } from '#lib/colors.ts';
 	import Dropdown from '#lib/components/Dropdown.svelte';
 	import LocationDialog from '#lib/components/LocationDialog.svelte';
-	import Lightbox from '#lib/components/Lightbox.svelte';
+	import PhotoShelf from '#lib/components/PhotoShelf.svelte';
 	import TagChip from '#lib/components/TagChip.svelte';
 	import { indexing } from '#lib/status.svelte.ts';
 
@@ -73,6 +73,10 @@
 				`/api/photos?${query()}`
 			);
 			if (id !== requestId) return;
+			// Keep the shelf on its photo if the new results still include it; otherwise close it.
+			const openId = openIndex == null ? null : photos[openIndex]?.id;
+			const at = openId == null ? -1 : res.photos.findIndex((p) => p.id === openId);
+			openIndex = at < 0 ? null : at;
 			photos = res.photos;
 			next = res.next;
 			total = res.total;
@@ -306,6 +310,14 @@
 	}
 	let filtersHeight = $state(0);
 
+	let shelfOpen = $derived(openIndex != null && photos[openIndex] != null);
+	// Opening the shelf narrows the grid and the arrow keys move the selection, so keep the
+	// selected tile in view.
+	$effect(() => {
+		if (openIndex == null) return;
+		document.querySelector('.tile[aria-current]')?.scrollIntoView({ block: 'nearest' });
+	});
+
 	// Thumbnail row height, remembered per browser.
 	const TILE = { min: 110, max: 280, initial: 170, key: 'photomap.tileSize' };
 	function storedTileSize(): number {
@@ -328,6 +340,7 @@
 	const aspect = (p: Photo) => (p.width && p.height ? Math.min(Math.max(p.width / p.height, 0.5), 2.5) : 1);
 </script>
 
+<div class="page" class:shelved={shelfOpen}>
 <section class="filters" bind:offsetHeight={filtersHeight}>
 	<div class="tagbox">
 		{#each selected as tag (tag.id)}
@@ -469,6 +482,7 @@
 							class="tile"
 							style="flex-grow: {aspect(photo) * 100}; flex-basis: {aspect(photo) * tileSize}px"
 							title={formatDate(photo.taken_at)}
+							aria-current={openIndex === month.start + j ? 'true' : undefined}
 							onclick={() => (openIndex = month.start + j)}
 						>
 							<img src="/api/photos/{photo.id}/thumb" alt="Photo from {formatDate(photo.taken_at)}" loading="lazy" />
@@ -495,7 +509,7 @@
 {/if}
 
 {#if openIndex != null && photos[openIndex]}
-	<Lightbox
+	<PhotoShelf
 		{photos}
 		bind:index={openIndex}
 		people={allTags.filter((t) => t.type === 'person').map((t) => t.name)}
@@ -505,11 +519,19 @@
 	/>
 {/if}
 
+</div>
+
 {#if locationOpen}
 	<LocationDialog initial={geo} query={query(false)} onapply={applyGeo} onclose={() => (locationOpen = false)} />
 {/if}
 
 <style>
+	/* The shelf is fixed to the right edge; the page gives up that width so the grid reflows. */
+	.page { --shelf-w: clamp(340px, 36vw, 560px); }
+	.page.shelved { margin-right: var(--shelf-w); }
+	@media (max-width: 800px) {
+		.page.shelved { margin-right: 0; }
+	}
 	/* Sticks under the app header and spans main's padding so photos don't show beside it. */
 	.filters {
 		position: sticky;
@@ -670,12 +692,15 @@
 		background: var(--hover);
 		border-radius: 6px;
 		overflow: hidden;
-		cursor: zoom-in;
+		cursor: pointer;
 		min-width: 0;
+		/* Clear the sticky bars when the selection is scrolled into view. */
+		scroll-margin: calc(var(--header-h, 0px) + var(--filters-h, 0px) + 44px) 0 12px;
 		opacity: 0.9;
 		transition: opacity 180ms;
 	}
-	.tile:hover, .tile:focus-visible { opacity: 1; }
+	.tile:hover, .tile:focus-visible, .tile[aria-current] { opacity: 1; }
+	.tile[aria-current] { outline: 2px solid var(--accent); outline-offset: 2px; }
 	.tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
 	.filler { flex-grow: 100000; }
 	.more, .empty { text-align: center; color: var(--muted); padding: 40px 0; }
