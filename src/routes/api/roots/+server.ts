@@ -11,7 +11,7 @@ export const GET: RequestHandler = () =>
 		roots: db
 			.prepare(
 				`SELECT r.id, r.path, r.scanned_at,
-				        (SELECT COUNT(*) FROM photos p WHERE p.root_id = r.id) photos,
+				        (SELECT COUNT(*) FROM photos p WHERE p.root_id = r.id AND p.status != 'removed') photos,
 				        (SELECT COUNT(*) FROM photos p WHERE p.root_id = r.id AND p.status = 'offline') offline
 				 FROM roots r ORDER BY r.path`
 			)

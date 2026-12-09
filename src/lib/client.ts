@@ -20,7 +20,7 @@ export type PhotoDetail = Photo & {
 	faces: Face[];
 };
 export type Status = {
-	counts: { pending: number; done: number; error: number; offline: number };
+	counts: { pending: number; done: number; error: number; offline: number; removed: number };
 	paused: boolean;
 	mode: 'gentle' | 'balanced' | 'fast';
 	scanning: boolean;

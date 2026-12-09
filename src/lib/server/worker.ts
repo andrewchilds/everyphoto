@@ -8,6 +8,7 @@ import { extname, join, basename } from 'node:path';
 import { createInterface } from 'node:readline';
 import { db, FACE_DIR, getSetting, PREVIEW_DIR, setSetting, tagId, THUMB_DIR } from './db';
 import { assignPerson, embed, faceModelAvailable, invalidateCentroids, toBlob } from './faces';
+import { moveToTrash } from './files';
 import { classifyLabel, LABEL_MIN_CONFIDENCE } from './labels';
 import { dominantColors } from '../colors';
 
@@ -176,7 +177,7 @@ class Worker {
 						batch.push(() =>
 							insert.run(rootId, full, st.size, mtime, named ?? localIso(st.mtime), named ? 'name' : 'mtime', status)
 						);
-					} else if (prev.size !== st.size || prev.mtime !== mtime) {
+					} else if (prev.status !== 'removed' && (prev.size !== st.size || prev.mtime !== mtime)) {
 						batch.push(() => update.run(st.size, mtime, status, prev.id));
 					}
 					if (batch.length >= 500) flush();
@@ -362,6 +363,12 @@ class Worker {
 		const text = (r.text ?? []).join('\n').trim();
 
 		db.transaction(() => {
+			if (isRemoved(photo.id)) {
+				// Removed by the user while it was being analysed: drop what the helper just wrote.
+				for (const f of r.faces ?? []) rmSync(join(FACE_DIR, `${photo.id}_${f.index}.jpg`), { force: true });
+				rmSync(join(THUMB_DIR, `${photo.id}.jpg`), { force: true });
+				return;
+			}
 			clearAnalysis(photo.id, false);
 			const addTag = db.prepare(
 				'INSERT INTO photo_tags(photo_id, tag_id, confidence) VALUES(?, ?, ?) ON CONFLICT DO UPDATE SET confidence = max(confidence, excluded.confidence)'
@@ -403,6 +410,7 @@ class Worker {
 /** Replace a photo's colour tags and mark it colour-scanned. */
 function storeColors(id: number, colors: HelperResult['colors']) {
 	db.transaction(() => {
+		if (isRemoved(id)) return;
 		db.prepare("DELETE FROM photo_tags WHERE photo_id = ? AND tag_id IN (SELECT id FROM tags WHERE type = 'color')").run(id);
 		const add = db.prepare('INSERT INTO photo_tags(photo_id, tag_id, confidence) VALUES(?, ?, ?)');
 		for (const c of dominantColors(colors)) add.run(id, tagId('color', c.name), c.share);
@@ -411,7 +419,11 @@ function storeColors(id: number, colors: HelperResult['colors']) {
 }
 
 function markError(id: number, message: string) {
-	db.prepare("UPDATE photos SET status = 'error', error = ? WHERE id = ?").run(message, id);
+	db.prepare("UPDATE photos SET status = 'error', error = ? WHERE id = ? AND status != 'removed'").run(message, id);
+}
+
+function isRemoved(id: number): boolean {
+	return db.prepare("SELECT 1 FROM photos WHERE id = ? AND status = 'removed'").get(id) != null;
 }
 
 /** Remove derived data for a photo (tags, faces, text, cached files). */
@@ -438,11 +450,57 @@ export function removeRoot(rootId: number) {
 	db.transaction(() => {
 		ids.forEach((row) => removePhoto(row.id));
 		db.prepare('DELETE FROM roots WHERE id = ?').run(rootId);
-		db.prepare(
-			"DELETE FROM tags WHERE type = 'person' AND id NOT IN (SELECT DISTINCT tag_id FROM faces WHERE tag_id IS NOT NULL)"
-		).run();
+		prunePeople();
 	})();
 	invalidateCentroids();
+}
+
+/** Delete people who no longer have any faces. */
+function prunePeople() {
+	db.prepare(
+		"DELETE FROM tags WHERE type = 'person' AND id NOT IN (SELECT DISTINCT tag_id FROM faces WHERE tag_id IS NOT NULL)"
+	).run();
+}
+
+/**
+ * Take one photo out of the index. Its row stays as a tombstone (status 'removed') so rescans
+ * don't add the file back; the scan drops the row once the file itself is gone. The source file
+ * is untouched.
+ */
+export function excludePhoto(id: number): boolean {
+	const changed = db.transaction(() => {
+		const res = db.prepare("UPDATE photos SET status = 'removed', error = NULL WHERE id = ? AND status != 'removed'").run(id);
+		if (!res.changes) return false;
+		clearAnalysis(id, true);
+		prunePeople();
+		return true;
+	})();
+	if (changed) invalidateCentroids();
+	return changed;
+}
+
+/**
+ * Move a photo's file to the Trash and forget the photo. No tombstone is needed: the file is no
+ * longer in the folder. If the file can't be trashed this throws and the index is left alone.
+ */
+export async function trashPhoto(id: number): Promise<boolean> {
+	const row = db.prepare('SELECT path FROM photos WHERE id = ?').get(id) as { path: string } | undefined;
+	if (!row) return false;
+	if (existsSync(row.path)) await moveToTrash(row.path);
+	db.transaction(() => {
+		removePhoto(id);
+		prunePeople();
+	})();
+	invalidateCentroids();
+	return true;
+}
+
+/** Put every removed photo back in the queue to be analysed again. */
+export function restoreRemoved() {
+	db.prepare(
+		"UPDATE photos SET status = CASE WHEN size = 0 THEN 'offline' ELSE 'pending' END WHERE status = 'removed'"
+	).run();
+	worker.kick();
 }
 
 export function retryErrors() {
@@ -462,7 +520,7 @@ export function status() {
 			? ((recent.length - 1) * 60_000) / (recent[recent.length - 1] - recent[0])
 			: 0;
 	return {
-		counts: { pending: 0, done: 0, error: 0, offline: 0, ...counts },
+		counts: { pending: 0, done: 0, error: 0, offline: 0, removed: 0, ...counts },
 		paused: worker.paused,
 		mode: worker.mode,
 		scanning: worker.isScanning,

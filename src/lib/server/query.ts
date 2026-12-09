@@ -180,7 +180,7 @@ export function listYears(): { year: string; count: number }[] {
 
 export function photoDetail(id: number) {
 	const photo = db
-		.prepare('SELECT id, path, taken_at, taken_src, width, height, size, lat, lon FROM photos WHERE id = ?')
+		.prepare("SELECT id, path, taken_at, taken_src, width, height, size, lat, lon FROM photos WHERE id = ? AND status != 'removed'")
 		.get(id) as
 		| { id: number; path: string; taken_at: string; taken_src: string; width: number; height: number; size: number }
 		| undefined;

@@ -1,7 +1,8 @@
 # Photomap
 
 Local web app that indexes folders of photos, tags each one with on-device ML, and lets you browse
-by tag, date, recognised text and location. Source folders are only ever read.
+by tag, date, recognised text and location. Source folders are only ever read, unless you ask
+for a photo's file to be deleted.
 
 Requires macOS on Apple silicon, Xcode command line tools, Node 24+ and pnpm.
 
@@ -25,6 +26,9 @@ pnpm start      # builds and serves on http://127.0.0.1:5174
 - **Dates**: all time, last 30 days, last 12 months, any year, or a custom range.
 - **Text search** over text recognised in photos.
 - **Location**: filter to a circle drawn on a map, or browse piles of photos on the Map page.
+- **Remove from index**: hide a photo from the ⋯ menu in the photo panel. The file stays on disk
+  and the photo stays hidden across rescans; "Restore removed" on the Library page brings them
+  all back. The same menu can also move the photo's file to the Trash.
 
 ## How it works
 

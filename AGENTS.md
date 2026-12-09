@@ -19,7 +19,9 @@ There is no test suite. Verify changes by running the app and exercising the API
 ## Hard rules
 
 - **Never write to, rename or delete anything in a library folder.** Source photos are opened
-  read-only. All derived files go under the data directory.
+  read-only. All derived files go under the data directory. The one exception is `moveToTrash`
+  in `files.ts`, which moves a single photo to the Trash when the user confirms "Remove from
+  index and delete file" on it. Do not add other callers or delete files outright.
 - **Do not test against the user's real data or running instance.** Use a scratch data directory
   and a spare port:
   `PHOTOMAP_DATA=/some/scratch/dir pnpm exec vite dev --host 127.0.0.1 --port 5199 --bypass-lock`
@@ -49,6 +51,10 @@ There is no test suite. Verify changes by running the app and exercising the API
 - `taken_at` is local wall-clock text (`YYYY-MM-DDTHH:MM:SS`), compared as a string.
 - People are tags of type `person`; `faces.tag_id` is the source of truth and `photo_tags` person
   rows are derived from it. Call `invalidateCentroids()` after any change to face assignments.
+- A photo the user removes keeps its row as a tombstone (`status = 'removed'`, analysis and cached
+  files cleared) so rescans don't re-add the file. The scan drops the row once the file is gone.
+  Anything that writes analysis results must skip removed rows. Deleting the file as well
+  (`trashPhoto`) drops the row outright.
 - The helper speaks JSON lines over stdin/stdout, one job at a time. After editing
   `helper/main.swift`, run `pnpm build:helper` and restart the server.
 - Vision label to tag-type mapping is in `src/lib/server/labels.ts`.

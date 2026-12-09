@@ -2,6 +2,7 @@
 	import { api, formatDate, TAG_TYPES, type Photo, type PhotoDetail } from '#lib/client.ts';
 	import { cubicOut } from 'svelte/easing';
 	import { fly } from 'svelte/transition';
+	import Dropdown from './Dropdown.svelte';
 	import TagChip from './TagChip.svelte';
 
 	let {
@@ -10,6 +11,7 @@
 		people,
 		onclose,
 		onchange,
+		onremove,
 		onneedmore
 	}: {
 		photos: Photo[];
@@ -17,6 +19,7 @@
 		people: string[];
 		onclose: () => void;
 		onchange: () => void;
+		onremove: (id: number) => void;
 		onneedmore: () => void;
 	} = $props();
 
@@ -24,6 +27,8 @@
 	let failed = $state<string | null>(null);
 	let photo = $derived(photos[index]);
 	let zoomed = $state(false);
+	// Which removal in the actions menu is waiting for its confirming click.
+	let confirming = $state<'index' | 'file' | null>(null);
 	// Slides in from the right edge; instant for people who ask for reduced motion.
 	const slide = { x: '100%', opacity: 1, easing: cubicOut, duration: matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 180 };
 
@@ -39,6 +44,7 @@
 	$effect(() => {
 		detail = null;
 		failed = null;
+		confirming = null;
 		void load(photo.id);
 		if (index >= photos.length - 5) onneedmore();
 	});
@@ -70,6 +76,23 @@
 		} catch (e) {
 			failed = (e as Error).message;
 		}
+	}
+
+	/** Take the photo out of the index, and with `file` also move its file to the Trash. */
+	async function remove(file: boolean) {
+		const id = photo.id;
+		failed = null;
+		try {
+			await api(`/api/photos/${id}${file ? '?file=1' : ''}`, undefined, 'DELETE');
+			onremove(id);
+		} catch (e) {
+			failed = (e as Error).message;
+		}
+	}
+
+	// A confirm button replaces the item that had focus, so hand the focus over.
+	function focus(node: HTMLElement) {
+		node.focus();
 	}
 
 	const size = (bytes: number) => (bytes > 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.round(bytes / 1e3)} KB`);
@@ -108,7 +131,26 @@
 				{detail.width} × {detail.height} · {size(detail.size)}
 				{#if detail.taken_src !== 'exif'}· date from {detail.taken_src === 'name' ? 'filename' : 'file modified time'}{/if}
 			</p>
-			<button class="btn" type="button" onclick={() => api(`/api/photos/${detail!.id}/reveal`, {})}>Show in Finder</button>
+			<div class="actions">
+				<button class="btn" type="button" onclick={() => api(`/api/photos/${detail!.id}/reveal`, {})}>Show in Finder</button>
+				<Dropdown ariaLabel="More actions" chevron={false} onclose={() => (confirming = null)}>
+					{#snippet label()}<span class="dots" aria-hidden="true">⋯</span>{/snippet}
+					{#snippet children(close)}
+						<div class="menu">
+							{#if confirming === 'index'}
+								<button class="danger" type="button" use:focus onclick={() => (close(), remove(false))}>Confirm: remove from index</button>
+							{:else}
+								<button type="button" title="Hide this photo from Photomap. The file stays on disk." onclick={() => (confirming = 'index')}>Remove from index…</button>
+							{/if}
+							{#if confirming === 'file'}
+								<button class="danger" type="button" use:focus onclick={() => (close(), remove(true))}>Confirm: move file to Trash</button>
+							{:else}
+								<button type="button" title="Remove this photo from Photomap and move its file to the Trash." onclick={() => (confirming = 'file')}>Remove from index and delete file…</button>
+							{/if}
+						</div>
+					{/snippet}
+				</Dropdown>
+			</div>
 			{#if detail.lat != null && detail.lon != null}
 				<p class="meta">
 					<a href="/?geo={detail.lat.toFixed(5)},{detail.lon.toFixed(5)},1" onclick={onclose}>Photos within 1 km of here</a>
@@ -220,7 +262,21 @@
 	.path { font-size: 12px; overflow-wrap: anywhere; margin: 12px 0 4px; }
 	.meta { font-size: 12px; margin: 0 0 12px; }
 	.meta a { color: var(--accent); }
-	.btn + .meta { margin-top: 12px; }
+	.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+	.actions + .meta { margin-top: 12px; }
+	.dots { font-size: 16px; line-height: 1; }
+	.menu { display: flex; flex-direction: column; }
+	.menu button {
+		border: 0;
+		background: none;
+		padding: 6px 10px;
+		border-radius: 5px;
+		text-align: left;
+		white-space: nowrap;
+		cursor: pointer;
+	}
+	.menu button:hover, .menu button:focus-visible { background: var(--hover); }
+	.menu .danger { color: var(--danger); font-weight: 600; }
 	.faces { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 	.faces li { display: flex; align-items: center; gap: 8px; }
 	.faces img { width: 44px; height: 44px; border-radius: 6px; flex: none; }

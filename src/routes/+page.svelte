@@ -7,7 +7,7 @@
 	import LocationDialog from '#lib/components/LocationDialog.svelte';
 	import PhotoShelf from '#lib/components/PhotoShelf.svelte';
 	import TagChip from '#lib/components/TagChip.svelte';
-	import { indexing } from '#lib/status.svelte.ts';
+	import { indexing, refreshStatus } from '#lib/status.svelte.ts';
 
 	// Filter state lives in the URL: ?tags=1,2&range=12m&from=&to=&q=&geo=lat,lon,km
 	let params = $derived(page.url.searchParams);
@@ -108,6 +108,21 @@
 	function refresh() {
 		void loadTags();
 		void load();
+	}
+
+	/** A photo was removed from the index in the shelf: drop it here and move on to the next one. */
+	async function removed(id: number) {
+		await refreshStatus();
+		const at = photos.findIndex((p) => p.id === id);
+		if (at >= 0) {
+			if (photos.length === 1) openIndex = null;
+			else if (openIndex != null && openIndex >= photos.length - 1) openIndex = photos.length - 2;
+			photos.splice(at, 1);
+			total -= 1;
+		}
+		// The analysed count just dropped by one; that is not "more photos indexed".
+		doneAtLoad = indexing.status?.counts.done ?? doneAtLoad;
+		void loadTags();
 	}
 
 	// Reload whenever the URL's filter changes.
@@ -515,6 +530,7 @@
 		people={allTags.filter((t) => t.type === 'person').map((t) => t.name)}
 		onclose={() => (openIndex = null)}
 		onchange={loadTags}
+		onremove={removed}
 		onneedmore={loadMore}
 	/>
 {/if}

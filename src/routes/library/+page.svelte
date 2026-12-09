@@ -49,7 +49,7 @@
 <section>
 	<h2>Folders</h2>
 	<p class="muted">
-		Folders are scanned recursively and only ever read. Thumbnails, tags and the database live in
+		Folders are scanned recursively and only ever read, unless you delete a photo's file yourself. Thumbnails, tags and the database live in
 		<code>~/Library/Application Support/photomap</code>.
 	</p>
 	{#if roots.length}
@@ -97,6 +97,9 @@
 			<div><dt>Waiting</dt><dd>{s.counts.pending.toLocaleString()}</dd></div>
 			<div><dt>Online-only</dt><dd>{s.counts.offline.toLocaleString()}</dd></div>
 			<div><dt>Failed</dt><dd>{s.counts.error.toLocaleString()}</dd></div>
+			{#if s.counts.removed > 0}
+				<div><dt>Removed by you</dt><dd>{s.counts.removed.toLocaleString()}</dd></div>
+			{/if}
 		</dl>
 		<p class="muted small">
 			{#if s.paused}
@@ -128,6 +131,9 @@
 			<button class="btn" type="button" disabled={s.scanning} onclick={() => control({ rescan: true })}>Rescan now</button>
 			{#if s.counts.error > 0}
 				<button class="btn" type="button" onclick={() => control({ retry: true })}>Retry failed</button>
+			{/if}
+			{#if s.counts.removed > 0}
+				<button class="btn" type="button" title="Analyse the photos you removed again and show them" onclick={() => control({ restore: true })}>Restore removed</button>
 			{/if}
 		</div>
 		{#if s.lastError}<p class="error">{s.lastError}</p>{/if}

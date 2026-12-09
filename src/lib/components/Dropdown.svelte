@@ -7,13 +7,18 @@
 		label,
 		children,
 		active = false,
-		ariaLabel
+		chevron = true,
+		ariaLabel,
+		onclose
 	}: {
 		label: Snippet;
 		children: Snippet<[close: () => void]>;
 		/** Marks the button as holding a filter that is in effect. */
 		active?: boolean;
+		/** Set to false for an icon-only trigger. */
+		chevron?: boolean;
 		ariaLabel?: string;
+		onclose?: () => void;
 	} = $props();
 
 	let open = $state(false);
@@ -23,7 +28,9 @@
 	let panel = $state<HTMLElement>();
 
 	function close() {
+		if (!open) return;
 		open = false;
+		onclose?.();
 	}
 
 	// Open towards whichever side keeps the panel on screen.
@@ -81,12 +88,14 @@
 		aria-expanded={open}
 		aria-label={ariaLabel}
 		bind:this={trigger}
-		onclick={() => (open = !open)}
+		onclick={() => (open ? close() : (open = true))}
 	>
 		{@render label()}
-		<svg class="chevron" viewBox="0 0 10 6" width="10" height="6" aria-hidden="true">
-			<path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
-		</svg>
+		{#if chevron}
+			<svg class="chevron" viewBox="0 0 10 6" width="10" height="6" aria-hidden="true">
+				<path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+			</svg>
+		{/if}
 	</button>
 	{#if open}
 		<div class="panel" class:right={alignRight} bind:this={panel}>

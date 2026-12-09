@@ -38,7 +38,7 @@ function open(): Database.Database {
 			taken_src TEXT NOT NULL,          -- exif | name | mtime
 			width INTEGER,
 			height INTEGER,
-			status TEXT NOT NULL,             -- pending | done | error | offline
+			status TEXT NOT NULL,             -- pending | done | error | offline | removed
 			error TEXT,
 			analysed_at TEXT
 		);
