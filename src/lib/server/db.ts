@@ -1,5 +1,5 @@
 import Database from 'better-sqlite3';
-import { mkdirSync } from 'node:fs';
+import { existsSync, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
@@ -38,7 +38,7 @@ function open(): Database.Database {
 			taken_src TEXT NOT NULL,          -- exif | name | mtime
 			width INTEGER,
 			height INTEGER,
-			status TEXT NOT NULL,             -- pending | done | error | offline | removed
+			status TEXT NOT NULL,             -- pending | done | error | offline (placeholder, never analysed) | removed
 			error TEXT,
 			analysed_at TEXT
 		);
@@ -94,6 +94,23 @@ function open(): Database.Database {
 		db.exec('ALTER TABLE photos ADD COLUMN color_scanned INTEGER NOT NULL DEFAULT 0');
 	}
 	db.exec("CREATE INDEX IF NOT EXISTS photos_color_todo ON photos(id) WHERE color_scanned = 0 AND status = 'done'");
+
+	// Photos whose file has become a cloud placeholder since it was analysed stay in the index,
+	// flagged online_only. Before this column they were set back to 'offline' and hidden, with
+	// their analysis left in place: bring back the ones that still have a thumbnail.
+	if (!cols.includes('online_only')) {
+		db.exec(`
+			ALTER TABLE photos ADD COLUMN online_only INTEGER NOT NULL DEFAULT 0;
+			UPDATE photos SET online_only = 1 WHERE status = 'offline';
+		`);
+		const evicted = db
+			.prepare("SELECT id FROM photos WHERE status = 'offline' AND analysed_at IS NOT NULL")
+			.all() as { id: number }[];
+		const restore = db.prepare("UPDATE photos SET status = 'done' WHERE id = ?");
+		db.transaction(() => {
+			for (const { id } of evicted) if (existsSync(join(THUMB_DIR, `${id}.jpg`))) restore.run(id);
+		})();
+	}
 
 	// Great-circle distance in km.
 	db.function('haversine_km', { deterministic: true }, (lat1: number, lon1: number, lat2: number, lon2: number) => {

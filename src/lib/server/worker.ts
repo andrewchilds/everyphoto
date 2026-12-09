@@ -126,16 +126,21 @@ class Worker {
 		if (this.scanning.has(rootId)) return;
 		this.scanning.add(rootId);
 		try {
-			const known = new Map<string, { id: number; size: number; mtime: number; status: string }>();
+			type Known = { id: number; size: number; mtime: number; status: string; online_only: number };
+			const known = new Map<string, Known>();
 			for (const row of db
-				.prepare('SELECT id, path, size, mtime, status FROM photos WHERE root_id = ?')
-				.iterate(rootId) as IterableIterator<{ id: number; path: string; size: number; mtime: number; status: string }>) {
+				.prepare('SELECT id, path, size, mtime, status, online_only FROM photos WHERE root_id = ?')
+				.iterate(rootId) as IterableIterator<Known & { path: string }>) {
 				known.set(row.path, row);
 			}
 			const insert = db.prepare(
-				'INSERT INTO photos(root_id, path, size, mtime, taken_at, taken_src, status) VALUES(?, ?, ?, ?, ?, ?, ?)'
+				'INSERT INTO photos(root_id, path, size, mtime, taken_at, taken_src, status, online_only) VALUES(?, ?, ?, ?, ?, ?, ?, ?)'
 			);
-			const update = db.prepare('UPDATE photos SET size = ?, mtime = ?, status = ?, error = NULL WHERE id = ?');
+			const update = db.prepare(
+				'UPDATE photos SET size = ?, mtime = ?, status = ?, online_only = ?, error = NULL WHERE id = ?'
+			);
+			const setOnlineOnly = db.prepare('UPDATE photos SET online_only = ? WHERE id = ?');
+			const setDownloaded = db.prepare('UPDATE photos SET online_only = 0, size = ? WHERE id = ?');
 			const seen = new Set<string>();
 			let batch: (() => void)[] = [];
 			const flush = () => {
@@ -169,16 +174,32 @@ class Worker {
 					}
 					seen.add(full);
 					const mtime = Math.floor(st.mtimeMs);
-					// Zero-byte files are cloud placeholders (e.g. Dropbox online-only): nothing to read yet.
-					const status = st.size === 0 ? 'offline' : 'pending';
+					// Zero-byte files are cloud placeholders (e.g. Dropbox online-only): nothing to read.
+					const placeholder = st.size === 0 ? 1 : 0;
+					const status = placeholder ? 'offline' : 'pending';
 					const prev = known.get(full);
 					if (!prev) {
 						const named = dateFromName(entry.name);
 						batch.push(() =>
-							insert.run(rootId, full, st.size, mtime, named ?? localIso(st.mtime), named ? 'name' : 'mtime', status)
+							insert.run(rootId, full, st.size, mtime, named ?? localIso(st.mtime), named ? 'name' : 'mtime', status, placeholder)
 						);
-					} else if (prev.status !== 'removed' && (prev.size !== st.size || prev.mtime !== mtime)) {
-						batch.push(() => update.run(st.size, mtime, status, prev.id));
+					} else if (prev.status === 'removed') {
+						if (prev.online_only !== placeholder) batch.push(() => setOnlineOnly.run(placeholder, prev.id));
+					} else if (prev.status === 'done' && placeholder) {
+						// Made online-only after it was analysed: the analysis still stands. The stored size
+						// and mtime are kept so the file is recognised if it is downloaded again.
+						if (!prev.online_only) batch.push(() => setOnlineOnly.run(1, prev.id));
+					} else if (
+						prev.status === 'done' &&
+						prev.online_only &&
+						prev.mtime === mtime &&
+						// 0: made online-only before the original size was kept.
+						(prev.size === st.size || prev.size === 0)
+					) {
+						// The same file, downloaded again: nothing to re-analyse.
+						batch.push(() => setDownloaded.run(st.size, prev.id));
+					} else if (prev.size !== st.size || prev.mtime !== mtime || prev.online_only !== placeholder) {
+						batch.push(() => update.run(st.size, mtime, status, placeholder, prev.id));
 					}
 					if (batch.length >= 500) flush();
 				}
@@ -222,7 +243,7 @@ class Worker {
 		const next = db.prepare(
 			"SELECT id, path FROM photos WHERE status = 'pending' ORDER BY taken_at DESC LIMIT 1"
 		);
-		const geoBackfill = db.prepare("SELECT id, path FROM photos WHERE status = 'done' AND geo_scanned = 0 LIMIT 1");
+		const geoBackfill = db.prepare("SELECT id, path FROM photos WHERE status = 'done' AND geo_scanned = 0 AND online_only = 0 LIMIT 1");
 		const setGeo = db.prepare('UPDATE photos SET lat = ?, lon = ?, geo_scanned = 1 WHERE id = ?');
 		const colorBackfill = db.prepare("SELECT id, path FROM photos WHERE status = 'done' AND color_scanned = 0 LIMIT 1");
 		while (this.running) {
@@ -498,7 +519,7 @@ export async function trashPhoto(id: number): Promise<boolean> {
 /** Put every removed photo back in the queue to be analysed again. */
 export function restoreRemoved() {
 	db.prepare(
-		"UPDATE photos SET status = CASE WHEN size = 0 THEN 'offline' ELSE 'pending' END WHERE status = 'removed'"
+		"UPDATE photos SET status = CASE WHEN online_only THEN 'offline' ELSE 'pending' END WHERE status = 'removed'"
 	).run();
 	worker.kick();
 }
@@ -519,8 +540,9 @@ export function status() {
 		recent.length >= 2 && Date.now() - recent[recent.length - 1] < 30_000
 			? ((recent.length - 1) * 60_000) / (recent[recent.length - 1] - recent[0])
 			: 0;
+	const evicted = db.prepare("SELECT COUNT(*) n FROM photos WHERE status = 'done' AND online_only = 1").get() as { n: number };
 	return {
-		counts: { pending: 0, done: 0, error: 0, offline: 0, removed: 0, ...counts },
+		counts: { pending: 0, done: 0, error: 0, offline: 0, removed: 0, ...counts, doneOnlineOnly: evicted.n },
 		paused: worker.paused,
 		mode: worker.mode,
 		scanning: worker.isScanning,

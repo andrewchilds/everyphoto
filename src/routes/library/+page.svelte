@@ -59,7 +59,7 @@
 					<div>
 						<div class="path">{root.path}</div>
 						<div class="muted small">
-							{root.photos.toLocaleString()} photos found{#if root.offline}, {root.offline.toLocaleString()} online-only (not downloaded){/if}
+							{root.photos.toLocaleString()} photos found{#if root.offline}, {root.offline.toLocaleString()} online-only and not yet analysed{/if}
 						</div>
 					</div>
 					{#if confirming === root.id}
@@ -94,8 +94,11 @@
 		{/if}
 		<dl>
 			<div><dt>Analysed</dt><dd>{s.counts.done.toLocaleString()}</dd></div>
+			{#if s.counts.doneOnlineOnly > 0}
+				<div><dt>…of which online-only</dt><dd>{s.counts.doneOnlineOnly.toLocaleString()}</dd></div>
+			{/if}
 			<div><dt>Waiting</dt><dd>{s.counts.pending.toLocaleString()}</dd></div>
-			<div><dt>Online-only</dt><dd>{s.counts.offline.toLocaleString()}</dd></div>
+			<div><dt>Not downloaded</dt><dd>{s.counts.offline.toLocaleString()}</dd></div>
 			<div><dt>Failed</dt><dd>{s.counts.error.toLocaleString()}</dd></div>
 			{#if s.counts.removed > 0}
 				<div><dt>Removed by you</dt><dd>{s.counts.removed.toLocaleString()}</dd></div>
@@ -114,8 +117,9 @@
 		</p>
 		{#if s.counts.offline > 0}
 			<p class="muted small note">
-				Online-only files are cloud placeholders with no data on disk. They are analysed automatically once
-				they are downloaded (in Dropbox: right-click the folder → Make available offline).
+				Files that are not downloaded are cloud placeholders with no data on disk. They are analysed
+				automatically once they are downloaded (in Dropbox: right-click the folder → Make available offline).
+				After that they can be made online-only again and stay in Photomap.
 			</p>
 		{/if}
 		<div class="controls">

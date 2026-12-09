@@ -51,6 +51,10 @@ There is no test suite. Verify changes by running the app and exercising the API
 - `taken_at` is local wall-clock text (`YYYY-MM-DDTHH:MM:SS`), compared as a string.
 - People are tags of type `person`; `faces.tag_id` is the source of truth and `photo_tags` person
   rows are derived from it. Call `invalidateCentroids()` after any change to face assignments.
+- `photos.online_only` is 1 while the file is a zero-byte cloud placeholder. Status `offline`
+  means a placeholder that was never analysed; an analysed photo whose file becomes a placeholder
+  stays `done` and keeps its stored `size` and `mtime`, so downloading it again doesn't re-analyse
+  it. Never read the source file of an `online_only` photo; use the thumbnail or cached preview.
 - A photo the user removes keeps its row as a tombstone (`status = 'removed'`, analysis and cached
   files cleared) so rescans don't re-add the file. The scan drops the row once the file is gone.
   Anything that writes analysis results must skip removed rows. Deleting the file as well

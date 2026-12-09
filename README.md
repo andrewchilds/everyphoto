@@ -55,8 +55,10 @@ Set on the Library page, alongside pause and resume.
 
 ## Notes
 
-- Zero-byte files (cloud placeholders such as Dropbox online-only files) are listed as
-  online-only and analysed once downloaded. Folders are rescanned every 15 minutes.
+- Zero-byte files (cloud placeholders such as Dropbox online-only files) are listed as not
+  downloaded and analysed once they are. A photo made online-only after it was analysed stays
+  in the index with its tags, people and thumbnail; only the full-size image is unavailable
+  until the file is downloaded again. Folders are rescanned every 15 minutes.
 - Map tiles load from OpenStreetMap. This is the only network traffic; photos and metadata stay
   on the machine.
 - The face model is InsightFace `buffalo_l` (`w600k_r50.onnx`), licensed for non-commercial use.

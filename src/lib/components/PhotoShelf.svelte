@@ -128,7 +128,8 @@
 		{#if detail}
 			<p class="path">{detail.path}</p>
 			<p class="muted meta">
-				{detail.width} × {detail.height} · {size(detail.size)}
+				{detail.width} × {detail.height}{#if detail.size} · {size(detail.size)}{/if}
+				{#if detail.online_only}· <span title="The file is not on this Mac, so this is the copy Photomap kept. Download it in Dropbox to see the original.">online-only, showing a cached copy</span>{/if}
 				{#if detail.taken_src !== 'exif'}· date from {detail.taken_src === 'name' ? 'filename' : 'file modified time'}{/if}
 			</p>
 			<div class="actions">

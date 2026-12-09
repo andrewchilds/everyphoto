@@ -3,7 +3,7 @@ import { execFile } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { db, PREVIEW_DIR } from '#lib/server/db.ts';
+import { db, PREVIEW_DIR, THUMB_DIR } from '#lib/server/db.ts';
 import { browserType, serveFile } from '#lib/server/files.ts';
 import type { RequestHandler } from './$types';
 
@@ -11,13 +11,20 @@ const run = promisify(execFile);
 
 export const GET: RequestHandler = async ({ params }) => {
 	const id = Number(params.id);
-	const row = db.prepare('SELECT path FROM photos WHERE id = ?').get(id) as { path: string } | undefined;
+	const row = db.prepare('SELECT path, online_only FROM photos WHERE id = ?').get(id) as
+		| { path: string; online_only: number }
+		| undefined;
 	if (!row) error(404, 'Photo not found');
+	const preview = join(PREVIEW_DIR, `${id}.jpg`);
+	// Online-only: the file is an empty placeholder, so serve the best cached copy. Not cached by
+	// the browser, so the original shows again as soon as the file is downloaded.
+	if (row.online_only) {
+		return serveFile(existsSync(preview) ? preview : join(THUMB_DIR, `${id}.jpg`), 'image/jpeg', 'no-cache');
+	}
 	const type = browserType(row.path);
 	if (type) return serveFile(row.path, type);
 
 	// HEIC, RAW etc.: convert once into the app's cache. sips only reads the source.
-	const preview = join(PREVIEW_DIR, `${id}.jpg`);
 	if (!existsSync(preview)) {
 		try {
 			await run('/usr/bin/sips', ['-s', 'format', 'jpeg', '-s', 'formatOptions', '85', '-Z', '2560', row.path, '--out', preview]);

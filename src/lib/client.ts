@@ -15,12 +15,13 @@ export type PhotoDetail = Photo & {
 	path: string;
 	taken_src: string;
 	size: number;
+	online_only: number;
 	text: string;
 	tags: (Tag & { confidence: number })[];
 	faces: Face[];
 };
 export type Status = {
-	counts: { pending: number; done: number; error: number; offline: number; removed: number };
+	counts: { pending: number; done: number; error: number; offline: number; removed: number; doneOnlineOnly: number };
 	paused: boolean;
 	mode: 'gentle' | 'balanced' | 'fast';
 	scanning: boolean;
