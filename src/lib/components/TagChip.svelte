@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Tag } from '#lib/client.ts';
+	import { COLORS } from '#lib/colors.ts';
 
 	let {
 		tag,
@@ -17,7 +18,7 @@
 </script>
 
 {#snippet body()}
-	<span class="dot"></span><span class="type">{tag.type}</span><span class="name">{tag.name}</span>
+	<span class="dot" style:background={tag.type === 'color' ? COLORS[tag.name] : undefined}></span><span class="type">{tag.type}</span><span class="name">{tag.name}</span>
 	{#if count && tag.count != null}<span class="count">{tag.count.toLocaleString()}</span>{/if}
 {/snippet}
 
@@ -52,6 +53,7 @@
 	.object { --c: var(--object); }
 	.text { --c: var(--text-tag); }
 	.place { --c: var(--accent); }
+	.color .dot { box-shadow: 0 0 0 1px var(--line); }
 	.main {
 		display: inline-flex;
 		gap: 6px;

@@ -18,7 +18,8 @@ pnpm start      # builds and serves on http://127.0.0.1:5174
 ## Features
 
 - **Tags** with types: `person`, `theme` (scenes, events, activities), `object`, and `text`
-  (document kinds, plus `has text`). Filter by any combination.
+  (document kinds, plus `has text`), and `color` (the colors that dominate a photo). Filter by
+  any combination; colors also have swatches on the Photos page.
 - **People**: faces are clustered automatically as "Unnamed N". Name a group on the People page;
   giving two groups the same name merges them. Fix a single face from the photo viewer.
 - **Dates**: all time, last 30 days, last 12 months, any year, or a custom range.
@@ -30,7 +31,7 @@ pnpm start      # builds and serves on http://127.0.0.1:5174
 | Part | Where | What it does |
 | --- | --- | --- |
 | Scanner and queue | `src/lib/server/worker.ts` | Walks folders, queues photos, runs one at a time |
-| Vision helper | `helper/main.swift` | Apple Vision classification, OCR, face detection; EXIF date and GPS; thumbnails |
+| Vision helper | `helper/main.swift` | Apple Vision classification, OCR, face detection; dominant colors; EXIF date and GPS; thumbnails |
 | People | `src/lib/server/faces.ts` | ArcFace embeddings (ONNX Runtime) and clustering |
 | Queries | `src/lib/server/query.ts` | Filtering, facets, map clusters |
 | UI | `src/routes`, `src/lib/components` | SvelteKit pages |

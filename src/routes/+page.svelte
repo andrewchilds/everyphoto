@@ -2,6 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, parseGeo, rangeDates, formatDate, TAG_TYPES, type Geo, type Photo, type Tag } from '#lib/client.ts';
+	import { COLORS } from '#lib/colors.ts';
 	import LocationDialog from '#lib/components/LocationDialog.svelte';
 	import Lightbox from '#lib/components/Lightbox.svelte';
 	import TagChip from '#lib/components/TagChip.svelte';
@@ -121,6 +122,7 @@
 	let input = $state('');
 	let pickerOpen = $state(false);
 	let highlight = $state(-1);
+	let inputEl = $state<HTMLInputElement>();
 	let qTimer: ReturnType<typeof setTimeout>;
 	let syncedQ: string | null = null; // the ?q= value the input already reflects
 
@@ -178,6 +180,15 @@
 		setParams({ q: parsed.text || null }, true);
 	}
 
+	function clearText() {
+		clearTimeout(qTimer);
+		input = '';
+		syncedQ = '';
+		highlight = -1;
+		if (q) setParams({ q: null }, true);
+		inputEl?.focus();
+	}
+
 	function onInput() {
 		pickerOpen = true;
 		// Enter searches text unless the user is explicitly typing a tag ("person:eli").
@@ -200,6 +211,10 @@
 	}
 	function removeTag(id: number) {
 		setParams({ tags: selectedIds.filter((t) => t !== id).join(',') || null });
+	}
+	function toggleTag(id: number) {
+		if (selectedIds.includes(id)) removeTag(id);
+		else addTag(id);
 	}
 	function onKey(e: KeyboardEvent) {
 		if (e.key === 'ArrowDown') {
@@ -249,7 +264,15 @@
 	}
 
 	let hasFilter = $derived(selectedIds.length > 0 || range !== 'all' || q !== '' || geo != null);
-	let visibleFacets = $derived(facets.filter((t) => !selectedIds.includes(t.id)).slice(0, 24));
+	// Colours have their own swatch row, so they stay out of the facet strip.
+	let visibleFacets = $derived(
+		facets.filter((t) => t.type !== 'color' && !selectedIds.includes(t.id)).slice(0, 24)
+	);
+	let colorTags = $derived(
+		Object.keys(COLORS)
+			.map((name) => allTags.find((t) => t.type === 'color' && t.name === name))
+			.filter((t) => t != null)
+	);
 	// Photos arrive newest first, so months are contiguous runs. `start` is the index of the
 	// month's first photo in `photos`, which is what the lightbox navigates.
 	let months = $derived.by(() => {
@@ -289,17 +312,21 @@
 				aria-label="Search by text and tag"
 				autocomplete="off"
 				bind:value={input}
+				bind:this={inputEl}
 				oninput={onInput}
 				onfocus={() => (pickerOpen = true)}
 				onblur={() => setTimeout(() => (pickerOpen = false), 150)}
 				onkeydown={onKey}
 			/>
+			{#if input}
+				<button class="clear" type="button" aria-label="Clear search text" onmousedown={(e) => e.preventDefault()} onclick={clearText}>×</button>
+			{/if}
 			{#if pickerOpen && suggestions.length}
 				<ul class="suggestions">
 					{#each suggestions as s, i (s.tag.id)}
 						<li>
 							<button type="button" class:active={i === highlight} onmousedown={(e) => e.preventDefault()} onclick={() => pick(s)}>
-								<span class="swatch {s.tag.type}"></span>
+								<span class="swatch {s.tag.type}" style:background={s.tag.type === 'color' ? COLORS[s.tag.name] : undefined}></span>
 								<span class="muted">{s.tag.type}:</span>{s.tag.name}
 								<span class="muted n">{s.tag.count.toLocaleString()}</span>
 							</button>
@@ -322,6 +349,21 @@
 	{#if range === 'custom'}
 		<input type="date" aria-label="From date" value={from} onchange={(e) => setParams({ from: e.currentTarget.value || null })} />
 		<input type="date" aria-label="To date" value={to} onchange={(e) => setParams({ to: e.currentTarget.value || null })} />
+	{/if}
+
+	{#if colorTags.length}
+		<div class="colors" role="group" aria-label="Filter by color">
+			{#each colorTags as tag (tag.id)}
+				<button
+					type="button"
+					style:background={COLORS[tag.name]}
+					aria-label={tag.name}
+					aria-pressed={selectedIds.includes(tag.id)}
+					title="{tag.name} ({tag.count.toLocaleString()})"
+					onclick={() => toggleTag(tag.id)}
+				></button>
+			{/each}
+		</div>
 	{/if}
 
 	{#if !geo}
@@ -431,8 +473,22 @@
 		padding: 4px 6px;
 		min-width: 0;
 	}
-	.picker { position: relative; flex: 1 1 200px; min-width: 0; }
-	.picker input { border: 0; background: none; width: 100%; box-sizing: border-box; padding: 5px 4px; }
+	.picker { position: relative; flex: 1 1 200px; min-width: 0; display: flex; align-items: center; }
+	.picker input { border: 0; background: none; flex: 1; min-width: 0; box-sizing: border-box; padding: 5px 4px; }
+	.clear {
+		flex: none;
+		width: 22px;
+		height: 22px;
+		padding: 0;
+		border: 0;
+		border-radius: 50%;
+		background: none;
+		color: var(--muted);
+		font-size: 16px;
+		line-height: 1;
+		cursor: pointer;
+	}
+	.clear:hover { color: var(--fg); background: var(--hover); }
 	.picker input:focus { outline: none; }
 	.tagbox:focus-within { border-color: var(--accent); }
 	.suggestions {
@@ -467,6 +523,19 @@
 	.swatch.person { background: var(--person); }
 	.swatch.theme { background: var(--theme); }
 	.swatch.text { background: var(--text-tag); }
+	.swatch.color { box-shadow: 0 0 0 1px var(--line); }
+	.colors { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; min-height: 33px; padding: 0 2px; }
+	.colors button {
+		width: 18px;
+		height: 18px;
+		padding: 0;
+		border: 0;
+		border-radius: 50%;
+		box-shadow: 0 0 0 1px var(--line);
+		cursor: pointer;
+	}
+	.colors button:hover { transform: scale(1.15); }
+	.colors button[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent); }
 	.summary { display: flex; gap: 16px; align-items: baseline; margin: 4px 0 8px; color: var(--muted); font-variant-numeric: tabular-nums; }
 	.link { border: 0; background: none; color: var(--accent); cursor: pointer; padding: 0; }
 	.error { color: var(--danger); }

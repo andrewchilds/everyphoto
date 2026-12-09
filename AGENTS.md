@@ -22,7 +22,9 @@ There is no test suite. Verify changes by running the app and exercising the API
   read-only. All derived files go under the data directory.
 - **Do not test against the user's real data or running instance.** Use a scratch data directory
   and a spare port:
-  `PHOTOMAP_DATA=/some/scratch/dir pnpm exec vite dev --host 127.0.0.1 --port 5199`
+  `PHOTOMAP_DATA=/some/scratch/dir pnpm exec vite dev --host 127.0.0.1 --port 5199 --bypass-lock`
+  (`--bypass-lock` because Vite refuses a second dev server for the same project; set
+  `PHOTOMAP_HELPER` to try a helper build without replacing `bin/photomap-vision`.)
 - **Do not run `vite build` while a `pnpm start` instance is running.** adapter-node always writes
   to `build/`, which replaces files under the live server.
 - **Do not `pkill` `photomap-vision`.** It may belong to the user's instance, and killing it marks
@@ -50,6 +52,8 @@ There is no test suite. Verify changes by running the app and exercising the API
 - The helper speaks JSON lines over stdin/stdout, one job at a time. After editing
   `helper/main.swift`, run `pnpm build:helper` and restart the server.
 - Vision label to tag-type mapping is in `src/lib/server/labels.ts`.
+- Colors are tags of type `color`. The helper names them (`colorName` in `helper/main.swift`);
+  the names, swatches and tagging thresholds are in `src/lib/colors.ts`. Keep the two in sync.
 - Leaflet creates its own DOM, so style it with `:global(...)` selectors. Use Leaflet 1.9, not 2.x.
 - UI: plain CSS with the colour tokens defined in `src/routes/+layout.svelte`; support light and
   dark. No CSS framework.

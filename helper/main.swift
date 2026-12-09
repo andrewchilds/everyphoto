@@ -3,9 +3,12 @@
 // Protocol: one JSON object per line on stdin, one JSON object per line on stdout.
 //   in:  {"id": 1, "path": "/abs/photo.jpg", "thumb": "/abs/thumbs/1.jpg", "faceDir": "/abs/faces"}
 //   out: {"id": 1, "ok": true, "width":…, "height":…, "takenAt": "2024-05-01T10:20:30",
-//         "lat": 40.7, "lon": -74.0,
+//         "lat": 40.7, "lon": -74.0, "colors": {"blue": 0.41, "white": 0.2, …},
 //         "labels": [{"name": "beach", "confidence": 0.93}], "text": ["line", …],
 //         "faces": [{"index": 0, "bbox": [x, y, w, h], "quality": 0.6, "crop": "<base64 112x112 RGB>"}]}
+//
+// A job with "metaOnly": true returns only width, height, lat and lon. A job with
+// "colorOnly": true returns only colors; its path may be an existing thumbnail.
 //
 // Source photos are only ever opened for reading. The only files written are the
 // thumbnail and face crops, at the paths the caller supplies.
@@ -164,6 +167,64 @@ func gpsPosition(_ props: [CFString: Any]) -> (Double, Double)? {
     return (lat, lon)
 }
 
+/// Named colour of an sRGB pixel, classified in OKLCH so the buckets follow perceived hue.
+func colorName(r: UInt8, g: UInt8, b: UInt8) -> String {
+    func lin(_ v: UInt8) -> Double {
+        let c = Double(v) / 255
+        return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4)
+    }
+    let lr = lin(r), lg = lin(g), lb = lin(b)
+    let l = cbrt(0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb)
+    let m = cbrt(0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb)
+    let s = cbrt(0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb)
+    let L = 0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s
+    let A = 1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s
+    let B = 0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s
+    let C = hypot(A, B)
+    var h = atan2(B, A) * 180 / .pi
+    if h < 0 { h += 360 }
+
+    if L < 0.22 { return "black" }
+    if C < 0.035 { return L > 0.9 ? "white" : L < 0.35 ? "black" : "grey" }
+    let warm = h >= 20 && h < 100
+    if L > 0.85 && C < (warm ? 0.07 : 0.06) { return "white" }
+    // Muted or dark warm tones (wood, sand, skin) read as brown rather than orange or red.
+    if warm && L < 0.75 && C < 0.1 { return "brown" }
+    let dull = L < 0.45 || (L < 0.6 && C < 0.12)
+    switch h {
+    case 10..<45: return L > 0.78 ? (h < 35 ? "pink" : "orange") : "red"
+    case 45..<80: return dull ? "brown" : "orange"
+    case 80..<100: return dull ? "brown" : "yellow"
+    case 100..<115: return L < 0.6 ? "green" : "yellow"
+    case 115..<170: return "green"
+    case 170..<220: return "teal"
+    case 220..<285: return "blue"
+    case 285..<335: return "purple"
+    default: return L >= 0.55 ? "pink" : "red"
+    }
+}
+
+/// Share of the image covered by each named colour, sampled on a small grid.
+func colorShares(_ image: CGImage) -> [String: Double] {
+    let n = 64
+    guard let ctx = CGContext(data: nil, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4,
+                              space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                              bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return [:] }
+    ctx.interpolationQuality = .medium
+    ctx.draw(image, in: CGRect(x: 0, y: 0, width: n, height: n))
+    guard let raw = ctx.data else { return [:] }
+    let px = raw.bindMemory(to: UInt8.self, capacity: n * n * 4)
+    var counts: [String: Int] = [:]
+    for i in 0..<(n * n) {
+        counts[colorName(r: px[i * 4], g: px[i * 4 + 1], b: px[i * 4 + 2]), default: 0] += 1
+    }
+    var shares: [String: Double] = [:]
+    for (name, count) in counts where count * 50 >= n * n {
+        shares[name] = (Double(count) / Double(n * n) * 1000).rounded() / 1000
+    }
+    return shares
+}
+
 func analyse(_ job: [String: Any]) throws -> [String: Any] {
     guard let path = job["path"] as? String else { throw Failure(message: "missing path") }
     let url = URL(fileURLWithPath: path) as CFURL
@@ -180,6 +241,18 @@ func analyse(_ job: [String: Any]) throws -> [String: Any] {
         var meta: [String: Any] = ["ok": true, "width": width, "height": height]
         if let (lat, lon) = gpsPosition(props) { meta["lat"] = lat; meta["lon"] = lon }
         return meta
+    }
+
+    if job["colorOnly"] as? Bool == true {
+        let small: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: 256,
+        ]
+        guard let image = CGImageSourceCreateThumbnailAtIndex(src, 0, small as CFDictionary) else {
+            throw Failure(message: "cannot decode image")
+        }
+        return ["ok": true, "colors": colorShares(image)]
     }
 
     let opts: [CFString: Any] = [
@@ -245,7 +318,8 @@ func analyse(_ job: [String: Any]) throws -> [String: Any] {
     }
 
     var out: [String: Any] = ["ok": true, "width": width, "height": height,
-                              "labels": labels, "text": lines, "faces": faces]
+                              "labels": labels, "text": lines, "faces": faces,
+                              "colors": colorShares(image)]
     if let d = exifDate(props) { out["takenAt"] = d }
     if let (lat, lon) = gpsPosition(props) { out["lat"] = lat; out["lon"] = lon }
     return out

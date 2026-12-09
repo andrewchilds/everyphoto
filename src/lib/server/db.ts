@@ -48,7 +48,7 @@ function open(): Database.Database {
 
 		CREATE TABLE IF NOT EXISTS tags (
 			id INTEGER PRIMARY KEY,
-			type TEXT NOT NULL,               -- person | object | theme | text
+			type TEXT NOT NULL,               -- person | object | theme | text | color
 			name TEXT NOT NULL,
 			auto INTEGER NOT NULL DEFAULT 0,  -- person tags: 1 until the user names them
 			UNIQUE(type, name)
@@ -89,6 +89,11 @@ function open(): Database.Database {
 		`);
 	}
 	db.exec('CREATE INDEX IF NOT EXISTS photos_geo ON photos(lat, lon) WHERE lat IS NOT NULL');
+	// Colour tags (added later still). 0 for photos analysed before them; the worker backfills.
+	if (!cols.includes('color_scanned')) {
+		db.exec('ALTER TABLE photos ADD COLUMN color_scanned INTEGER NOT NULL DEFAULT 0');
+	}
+	db.exec("CREATE INDEX IF NOT EXISTS photos_color_todo ON photos(id) WHERE color_scanned = 0 AND status = 'done'");
 
 	// Great-circle distance in km.
 	db.function('haversine_km', { deterministic: true }, (lat1: number, lon1: number, lat2: number, lon2: number) => {

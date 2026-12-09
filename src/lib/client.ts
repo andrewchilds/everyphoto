@@ -31,7 +31,7 @@ export type Status = {
 	lastError: string | null;
 };
 
-export const TAG_TYPES = ['person', 'theme', 'object', 'text'] as const;
+export const TAG_TYPES = ['person', 'theme', 'object', 'text', 'color'] as const;
 
 export async function api<T>(path: string, body?: unknown, method?: string): Promise<T> {
 	const res = await fetch(path, {

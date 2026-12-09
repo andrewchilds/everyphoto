@@ -9,6 +9,7 @@ import { createInterface } from 'node:readline';
 import { db, FACE_DIR, getSetting, PREVIEW_DIR, setSetting, tagId, THUMB_DIR } from './db';
 import { assignPerson, embed, faceModelAvailable, invalidateCentroids, toBlob } from './faces';
 import { classifyLabel, LABEL_MIN_CONFIDENCE } from './labels';
+import { dominantColors } from '../colors';
 
 const HELPER = process.env.PHOTOMAP_HELPER ?? join(process.cwd(), 'bin', 'photomap-vision');
 const EXTENSIONS = new Set([
@@ -36,6 +37,7 @@ type HelperResult = {
 	labels?: { name: string; confidence: number }[];
 	text?: string[];
 	faces?: { index: number; bbox: number[]; quality: number; crop: string }[];
+	colors?: Record<string, number>; // share of the image per named colour
 };
 
 type PhotoRow = { id: number; path: string };
@@ -221,6 +223,7 @@ class Worker {
 		);
 		const geoBackfill = db.prepare("SELECT id, path FROM photos WHERE status = 'done' AND geo_scanned = 0 LIMIT 1");
 		const setGeo = db.prepare('UPDATE photos SET lat = ?, lon = ?, geo_scanned = 1 WHERE id = ?');
+		const colorBackfill = db.prepare("SELECT id, path FROM photos WHERE status = 'done' AND color_scanned = 0 LIMIT 1");
 		while (this.running) {
 			if (this.paused || !this.helperAvailable) {
 				this.stopHelper();
@@ -232,12 +235,31 @@ class Worker {
 			if (old) {
 				this.current = old.path;
 				try {
-					const r = await this.runHelper(old, true);
+					const r = await this.runHelper(old, 'metaOnly');
 					setGeo.run(r.ok ? (r.lat ?? null) : null, r.ok ? (r.lon ?? null) : null, old.id);
 				} catch {
 					setGeo.run(null, null, old.id);
 					this.stopHelper();
 				}
+				continue;
+			}
+			// Colour backfill for photos analysed before colours were. Reads the thumbnail when there
+			// is one, so it is quick and works while the source file is offline.
+			const uncoloured = colorBackfill.get() as PhotoRow | undefined;
+			if (uncoloured) {
+				this.current = uncoloured.path;
+				const thumb = join(THUMB_DIR, `${uncoloured.id}.jpg`);
+				let colors: HelperResult['colors'];
+				try {
+					const r = await this.runHelper(
+						existsSync(thumb) ? { id: uncoloured.id, path: thumb } : uncoloured,
+						'colorOnly'
+					);
+					if (r.ok) colors = r.colors;
+				} catch {
+					this.stopHelper();
+				}
+				storeColors(uncoloured.id, colors);
 				continue;
 			}
 			const photo = next.get() as PhotoRow | undefined;
@@ -308,7 +330,7 @@ class Worker {
 		}
 	}
 
-	private runHelper(photo: PhotoRow, metaOnly = false): Promise<HelperResult> {
+	private runHelper(photo: PhotoRow, only?: 'metaOnly' | 'colorOnly'): Promise<HelperResult> {
 		const child = this.ensureHelper();
 		return new Promise((resolve, reject) => {
 			const timer = setTimeout(() => {
@@ -325,7 +347,7 @@ class Worker {
 					path: photo.path,
 					thumb: join(THUMB_DIR, `${photo.id}.jpg`),
 					faceDir: FACE_DIR,
-					metaOnly
+					...(only ? { [only]: true } : {})
 				}) + '\n'
 			);
 		});
@@ -367,14 +389,25 @@ class Worker {
 				const [x, y, w, h] = f.bbox;
 				addFace.run(photo.id, f.index, person, x, y, w, h, f.quality, vec ? toBlob(vec) : null);
 			}
+			for (const c of dominantColors(r.colors)) addTag.run(photo.id, tagId('color', c.name), c.share);
 			if (r.takenAt) {
 				db.prepare("UPDATE photos SET taken_at = ?, taken_src = 'exif' WHERE id = ?").run(r.takenAt, photo.id);
 			}
 			db.prepare(
-				"UPDATE photos SET status = 'done', error = NULL, width = ?, height = ?, lat = ?, lon = ?, geo_scanned = 1, analysed_at = datetime('now') WHERE id = ?"
+				"UPDATE photos SET status = 'done', error = NULL, width = ?, height = ?, lat = ?, lon = ?, geo_scanned = 1, color_scanned = 1, analysed_at = datetime('now') WHERE id = ?"
 			).run(r.width ?? null, r.height ?? null, r.lat ?? null, r.lon ?? null, photo.id);
 		})();
 	}
+}
+
+/** Replace a photo's colour tags and mark it colour-scanned. */
+function storeColors(id: number, colors: HelperResult['colors']) {
+	db.transaction(() => {
+		db.prepare("DELETE FROM photo_tags WHERE photo_id = ? AND tag_id IN (SELECT id FROM tags WHERE type = 'color')").run(id);
+		const add = db.prepare('INSERT INTO photo_tags(photo_id, tag_id, confidence) VALUES(?, ?, ?)');
+		for (const c of dominantColors(colors)) add.run(id, tagId('color', c.name), c.share);
+		db.prepare('UPDATE photos SET color_scanned = 1 WHERE id = ?').run(id);
+	})();
 }
 
 function markError(id: number, message: string) {
