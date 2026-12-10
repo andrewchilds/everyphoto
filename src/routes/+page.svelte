@@ -244,8 +244,11 @@
 		} else if (e.key === 'Escape') {
 			pickerOpen = false;
 			highlight = -1;
-		} else if (e.key === 'Backspace' && !input && selectedIds.length) {
-			removeTag(selectedIds[selectedIds.length - 1]);
+		} else if (e.key === 'Backspace' && !input) {
+			// Remove the last chip, in the order they are shown.
+			if (range !== 'all') setRange('all');
+			else if (geo) applyGeo(null);
+			else if (selectedIds.length) removeTag(selectedIds[selectedIds.length - 1]);
 		}
 	}
 
@@ -368,10 +371,13 @@
 				onremove={() => applyGeo(null)}
 			/>
 		{/if}
+		{#if range !== 'all'}
+			<TagChip tag={{ type: 'date', name: rangeLabel }} onremove={() => setRange('all')} />
+		{/if}
 		<div class="picker">
 			<input
 				type="text"
-				placeholder={selected.length || geo ? 'Add text or a tag…' : 'Search text or tags, e.g. receipt person:Eliot'}
+				placeholder={selected.length || geo || range !== 'all' ? 'Add text or a tag…' : 'Search text or tags, e.g. receipt person:Eliot'}
 				aria-label="Search by text and tag"
 				autocomplete="off"
 				bind:value={input}
@@ -401,7 +407,7 @@
 	</div>
 
 	<Dropdown ariaLabel="Date range: {rangeLabel}" active={range !== 'all'}>
-		{#snippet label()}{rangeLabel}{/snippet}
+		{#snippet label()}Date{/snippet}
 		{#snippet children(close)}
 			<div class="menu">
 				{#each PRESETS as p (p.value)}

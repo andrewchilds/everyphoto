@@ -53,6 +53,7 @@
 	.object { --c: var(--object); }
 	.text { --c: var(--text-tag); }
 	.place { --c: var(--accent); }
+	.date { --c: var(--muted); }
 	.color .dot { box-shadow: 0 0 0 1px var(--line); }
 	.main {
 		display: inline-flex;
