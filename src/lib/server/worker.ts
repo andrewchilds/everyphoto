@@ -12,7 +12,7 @@ import { moveToTrash } from './files';
 import { classifyLabel, LABEL_MIN_CONFIDENCE } from './labels';
 import { dominantColors } from '../colors';
 
-const HELPER = process.env.PHOTOMAP_HELPER ?? join(process.cwd(), 'bin', 'photomap-vision');
+const HELPER = process.env.EVERYPHOTO_HELPER ?? join(process.cwd(), 'bin', 'everyphoto-vision');
 const EXTENSIONS = new Set([
 	'.jpg', '.jpeg', '.png', '.heic', '.heif', '.webp', '.gif', '.tif', '.tiff', '.bmp',
 	'.dng', '.cr2', '.cr3', '.nef', '.arw', '.raf', '.orf', '.rw2'

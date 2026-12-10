@@ -112,7 +112,7 @@
 	const aspect = (p: Photo) => (p.width && p.height ? Math.min(Math.max(p.width / p.height, 0.5), 2.5) : 1);
 </script>
 
-<svelte:head><title>Similar to {name} · Photomap</title></svelte:head>
+<svelte:head><title>Similar to {name} · Everyphoto</title></svelte:head>
 
 <div class="page" class:shelved={shelfPhoto != null}>
 	<div class="bar">
@@ -135,7 +135,7 @@
 	{#if result}
 		{#if result.helperOutdated}
 			<p class="note">
-				The analysis helper is out of date and can't compare photos yet. Run <code>pnpm build:helper</code> and restart Photomap.
+				The analysis helper is out of date and can't compare photos yet. Run <code>pnpm build:helper</code> and restart Everyphoto.
 			</p>
 		{:else if result.unscanned > 0}
 			<p class="note">

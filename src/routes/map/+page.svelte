@@ -9,7 +9,7 @@
 
 	const CELL_PX = 150; // on-screen size of a cluster cell
 	const PER_CLUSTER = 7;
-	const VIEW_KEY = 'photomap.mapView';
+	const VIEW_KEY = 'everyphoto.mapView';
 
 	let mapEl: HTMLDivElement;
 	let located = $state<number | null>(null);

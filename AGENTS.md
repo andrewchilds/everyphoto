@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Photomap is a local, single-user macOS app: SvelteKit 3 (Svelte 5 runes, TypeScript) with
+Everyphoto is a local, single-user macOS app: SvelteKit 3 (Svelte 5 runes, TypeScript) with
 better-sqlite3, a Swift CLI helper using Apple Vision, and ONNX Runtime for face embeddings.
 See `README.md` for features and layout.
 
@@ -8,9 +8,9 @@ See `README.md` for features and layout.
 
 ```sh
 pnpm check          # type-check; run after every change
-pnpm dev            # dev server on 127.0.0.1:5174
-pnpm start          # build, then serve on 127.0.0.1:5174
-pnpm build:helper   # recompile helper/main.swift into bin/photomap-vision
+pnpm dev            # dev server on 127.0.0.1:41733
+pnpm start          # build, then serve on 127.0.0.1:41733
+pnpm build:helper   # recompile helper/main.swift into bin/everyphoto-vision
 pnpm fetch:model    # download models/w600k_r50.onnx
 ```
 
@@ -24,14 +24,18 @@ There is no test suite. Verify changes by running the app and exercising the API
   delete file" on one, or on the photos they selected. `trashPhotos` in `worker.ts` is its only
   caller. Do not add others or delete files outright.
 - **Do not test against the user's real data or running instance.** Use a scratch data directory
-  and a spare port:
-  `PHOTOMAP_DATA=/some/scratch/dir pnpm exec vite dev --host 127.0.0.1 --port 5199 --bypass-lock`
-  (`--bypass-lock` because Vite refuses a second dev server for the same project; set
-  `PHOTOMAP_HELPER` to try a helper build without replacing `bin/photomap-vision`.)
+  and port 38417, which is kept for this:
+  `EVERYPHOTO_DATA=/some/scratch/dir pnpm exec vite dev --host 127.0.0.1 --port 38417 --strictPort --bypass-lock`
+  (`--strictPort` so a taken port fails instead of moving to the next one; `--bypass-lock` because
+  Vite refuses a second dev server for the same project; set `EVERYPHOTO_HELPER` to try a helper
+  build without replacing `bin/everyphoto-vision`.) Port 41733 is the user's instance and 5199 is the
+  demo server in `~/Projects/photomap-demo`; both run this repo's dev code, so edits hot-reload
+  into them.
 - **Do not run `vite build` while a `pnpm start` instance is running.** adapter-node always writes
   to `build/`, which replaces files under the live server.
-- **Do not `pkill` `photomap-vision`.** It may belong to the user's instance, and killing it marks
-  the in-flight photo as failed. Stop your own server by its port; its helper exits with it.
+- **Do not `pkill` `everyphoto-vision`.** It may belong to the user's instance, and killing it marks
+  the in-flight photo as failed. Stop your own server by the PID you
+  started, never by whatever is listening on a port; its helper exits with it.
 - The server binds to 127.0.0.1 only. Keep it that way.
 
 ## Conventions and gotchas
@@ -97,3 +101,6 @@ There is no test suite. Verify changes by running the app and exercising the API
 - UI: plain CSS with the colour tokens defined in `src/routes/+layout.svelte`; support light and
   dark. No CSS framework.
 - `bin/`, `models/` and `build/` are generated and git-ignored.
+- The app used to be called Photomap. `db.ts` keeps using `~/Library/Application Support/photomap`
+  and `photomap.db` when they exist and still reads `PHOTOMAP_DATA`, and `+layout.svelte` moves the old `photomap.*` `localStorage`
+  keys to `everyphoto.*`.

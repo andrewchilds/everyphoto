@@ -160,7 +160,7 @@
 			<p class="path">{detail.path}</p>
 			<p class="muted meta">
 				{detail.width} × {detail.height}{#if detail.size} · {size(detail.size)}{/if}
-				{#if detail.online_only}· <span title="The file is not on this Mac, so this is the copy Photomap kept. Download it in Dropbox to see the original.">online-only, showing a cached copy</span>{/if}
+				{#if detail.online_only}· <span title="The file is not on this Mac, so this is the copy Everyphoto kept. Download it in Dropbox to see the original.">online-only, showing a cached copy</span>{/if}
 				{#if detail.taken_src !== 'exif'}· date from {detail.taken_src === 'name' ? 'filename' : 'file modified time'}{/if}
 			</p>
 			<div class="actions">
@@ -172,12 +172,12 @@
 							{#if confirming === 'index'}
 								<button class="danger" type="button" use:focus onclick={() => (close(), remove(false))}>Confirm: remove from index</button>
 							{:else}
-								<button type="button" title="Hide this photo from Photomap. The file stays on disk." onclick={() => (confirming = 'index')}>Remove from index…</button>
+								<button type="button" title="Hide this photo from Everyphoto. The file stays on disk." onclick={() => (confirming = 'index')}>Remove from index…</button>
 							{/if}
 							{#if confirming === 'file'}
 								<button class="danger" type="button" use:focus onclick={() => (close(), remove(true))}>Confirm: move file to Trash</button>
 							{:else}
-								<button type="button" title="Remove this photo from Photomap and move its file to the Trash." onclick={() => (confirming = 'file')}>Remove from index and delete file…</button>
+								<button type="button" title="Remove this photo from Everyphoto and move its file to the Trash." onclick={() => (confirming = 'file')}>Remove from index and delete file…</button>
 							{/if}
 						</div>
 					{/snippet}

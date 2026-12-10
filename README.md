@@ -1,4 +1,4 @@
-# Photomap
+# Everyphoto
 
 Local web app that indexes folders of photos, tags each one with on-device ML, and lets you browse
 by tag, date, recognised text and location. Source folders are only ever read, unless you ask
@@ -11,7 +11,7 @@ Requires macOS on Apple silicon, Xcode command line tools, Node 24+ and pnpm.
 ```sh
 pnpm install
 pnpm setup      # builds the Swift Vision helper, downloads the face model (~170 MB)
-pnpm start      # builds and serves on http://127.0.0.1:5174
+pnpm start      # builds and serves on http://127.0.0.1:41733
 ```
 
 `pnpm dev` runs the same app with hot reload. Add folders on the Library page.
@@ -80,8 +80,10 @@ Screen recordings of the app on a demo library of 362 public-domain photos from 
 | Queries | `src/lib/server/query.ts` | Filtering, facets, map clusters |
 | UI | `src/routes`, `src/lib/components` | SvelteKit pages |
 
-Data lives in `~/Library/Application Support/photomap` (SQLite plus thumbnails and face crops).
-Set `PHOTOMAP_DATA` to use another directory.
+Data lives in `~/Library/Application Support/everyphoto` (SQLite plus thumbnails and face crops).
+Set `EVERYPHOTO_DATA` to use another directory. The app used to be called Photomap: if
+`~/Library/Application Support/photomap` exists and the new directory doesn't, it keeps using the
+old one, and `PHOTOMAP_DATA` still works.
 
 ## Indexing speed
 

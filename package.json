@@ -1,5 +1,5 @@
 {
-	"name": "photomap",
+	"name": "everyphoto",
 	"version": "0.0.1",
 	"license": "MIT",
 	"type": "module",
@@ -8,16 +8,16 @@
 		"#lib/*": "./src/lib/*"
 	},
 	"scripts": {
-		"dev": "vite dev --host 127.0.0.1 --port 5174",
+		"dev": "vite dev --host 127.0.0.1 --port 41733 --strictPort",
 		"build": "vite build",
 		"preview": "vite preview",
 		"prepare": "svelte-kit sync || echo ''",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
-		"build:helper": "mkdir -p bin && swiftc -O -swift-version 5 helper/main.swift -o bin/photomap-vision",
+		"build:helper": "mkdir -p bin && swiftc -O -swift-version 5 helper/main.swift -o bin/everyphoto-vision",
 		"fetch:model": "sh scripts/fetch-model.sh",
 		"setup": "pnpm build:helper && pnpm fetch:model",
-		"start": "vite build && HOST=127.0.0.1 PORT=5174 node build"
+		"start": "vite build && HOST=127.0.0.1 PORT=41733 node build"
 	},
 	"devDependencies": {
 		"@sveltejs/adapter-node": "^6.0.6",

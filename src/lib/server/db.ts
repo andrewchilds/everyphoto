@@ -3,8 +3,18 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
+// The app was called Photomap. A data directory and database from then keep being used where
+// they are, under their old names. PHOTOMAP_DATA is still read, so that a script which sets it
+// never falls through to the default directory.
+function defaultDataDir(): string {
+	const support = join(homedir(), 'Library', 'Application Support');
+	const current = join(support, 'everyphoto');
+	const legacy = join(support, 'photomap');
+	return !existsSync(current) && existsSync(legacy) ? legacy : current;
+}
+
 export const DATA_DIR =
-	process.env.PHOTOMAP_DATA ?? join(homedir(), 'Library', 'Application Support', 'photomap');
+	process.env.EVERYPHOTO_DATA ?? process.env.PHOTOMAP_DATA ?? defaultDataDir();
 export const THUMB_DIR = join(DATA_DIR, 'thumbs');
 export const FACE_DIR = join(DATA_DIR, 'faces');
 export const PREVIEW_DIR = join(DATA_DIR, 'previews');
@@ -15,7 +25,8 @@ for (const dir of [DATA_DIR, THUMB_DIR, FACE_DIR, PREVIEW_DIR]) mkdirSync(dir, {
 const g = globalThis as unknown as { __photomapDb?: Database.Database };
 
 function open(): Database.Database {
-	const db = new Database(join(DATA_DIR, 'photomap.db'));
+	const legacy = join(DATA_DIR, 'photomap.db');
+	const db = new Database(existsSync(legacy) ? legacy : join(DATA_DIR, 'everyphoto.db'));
 	db.pragma('journal_mode = WAL');
 	db.pragma('synchronous = NORMAL');
 	db.pragma('foreign_keys = ON');

@@ -6,13 +6,14 @@
 	type Root = { id: number; path: string; scanned_at: string | null; photos: number; offline: number };
 
 	let roots = $state<Root[]>([]);
+	let dataDir = $state('~/Library/Application Support/everyphoto');
 	let path = $state('');
 	let failed = $state<string | null>(null);
 	let confirming = $state<number | null>(null);
 	let s = $derived(indexing.status);
 
 	async function load() {
-		roots = (await api<{ roots: Root[] }>('/api/roots')).roots;
+		({ roots, dataDir } = await api<{ roots: Root[]; dataDir: string }>('/api/roots'));
 	}
 	onMount(() => {
 		void load();
@@ -50,7 +51,7 @@
 	<h2>Folders</h2>
 	<p class="muted">
 		Folders are scanned recursively and only ever read, unless you delete a photo's file yourself. Thumbnails, tags and the database live in
-		<code>~/Library/Application Support/photomap</code>.
+		<code>{dataDir}</code>.
 	</p>
 	{#if roots.length}
 		<ul class="roots">
@@ -119,7 +120,7 @@
 			<p class="muted small note">
 				Files that are not downloaded are cloud placeholders with no data on disk. They are analysed
 				automatically once they are downloaded (in Dropbox: right-click the folder → Make available offline).
-				After that they can be made online-only again and stay in Photomap.
+				After that they can be made online-only again and stay in Everyphoto.
 			</p>
 		{/if}
 		<div class="controls">

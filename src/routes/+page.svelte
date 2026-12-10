@@ -580,7 +580,7 @@
 	let filtersHeight = $state(0);
 
 	// Thumbnail row height, remembered per browser.
-	const TILE = { min: 60, max: 280, initial: 170, key: 'photomap.tileSize' };
+	const TILE = { min: 60, max: 280, initial: 170, key: 'everyphoto.tileSize' };
 	function storedTileSize(): number {
 		try {
 			const n = Number(localStorage.getItem(TILE.key));
@@ -600,7 +600,7 @@
 	});
 
 	// What the grid's headings divide it by, remembered per browser.
-	const GROUP_KEY = 'photomap.groupBy';
+	const GROUP_KEY = 'everyphoto.groupBy';
 	const GROUP_LABELS: Record<Grouping, string> = { month: 'Month', year: 'Year', none: 'None' };
 	function storedGroupBy(): Grouping {
 		try {
@@ -1005,12 +1005,12 @@
 						{#if confirming === 'index'}
 							<button class="danger" type="button" use:focus disabled={busy} onclick={() => (close(), removeChosen(false))}>Confirm: remove {chosenCount} from index</button>
 						{:else}
-							<button type="button" title="Hide these photos from Photomap. The files stay on disk." onclick={() => (confirming = 'index')}>Remove from index…</button>
+							<button type="button" title="Hide these photos from Everyphoto. The files stay on disk." onclick={() => (confirming = 'index')}>Remove from index…</button>
 						{/if}
 						{#if confirming === 'file'}
 							<button class="danger" type="button" use:focus disabled={busy} onclick={() => (close(), removeChosen(true))}>Confirm: move {chosenCount} to Trash</button>
 						{:else}
-							<button type="button" title="Remove these photos from Photomap and move their files to the Trash." onclick={() => (confirming = 'file')}>Remove from index and delete files…</button>
+							<button type="button" title="Remove these photos from Everyphoto and move their files to the Trash." onclick={() => (confirming = 'file')}>Remove from index and delete files…</button>
 						{/if}
 					</div>
 				{/snippet}

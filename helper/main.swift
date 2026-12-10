@@ -1,4 +1,4 @@
-// photomap-vision: long-running helper that analyses photos with Apple's Vision framework.
+// everyphoto-vision: long-running helper that analyses photos with Apple's Vision framework.
 //
 // Protocol: one JSON object per line on stdin, one JSON object per line on stdout.
 //   in:  {"id": 1, "path": "/abs/photo.jpg", "thumb": "/abs/thumbs/1.jpg", "faceDir": "/abs/faces"}

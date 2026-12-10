@@ -2,12 +2,13 @@ import { error, json } from '@sveltejs/kit';
 import { statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { resolve } from 'node:path';
-import { db } from '#lib/server/db.ts';
+import { DATA_DIR, db } from '#lib/server/db.ts';
 import { worker } from '#lib/server/worker.ts';
 import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = () =>
 	json({
+		dataDir: DATA_DIR.startsWith(homedir() + '/') ? '~' + DATA_DIR.slice(homedir().length) : DATA_DIR,
 		roots: db
 			.prepare(
 				`SELECT r.id, r.path, r.scanned_at,

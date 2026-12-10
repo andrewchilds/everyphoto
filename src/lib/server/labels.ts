@@ -1,4 +1,4 @@
-// Maps Apple Vision classifier identifiers onto photomap tag types.
+// Maps Apple Vision classifier identifiers onto Everyphoto tag types.
 
 export const LABEL_MIN_CONFIDENCE = 0.35;
 

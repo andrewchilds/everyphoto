@@ -7,6 +7,18 @@
 	let { children }: LayoutProps = $props();
 	onMount(startStatusPolling);
 
+	// Carry view settings over from when the app was called Photomap.
+	try {
+		for (const name of ['tileSize', 'groupBy', 'mapView']) {
+			const old = localStorage.getItem(`photomap.${name}`);
+			if (old === null) continue;
+			if (localStorage.getItem(`everyphoto.${name}`) === null) localStorage.setItem(`everyphoto.${name}`, old);
+			localStorage.removeItem(`photomap.${name}`);
+		}
+	} catch {
+		// storage unavailable
+	}
+
 	const links = [
 		{ href: '/', label: 'Photos' },
 		{ href: '/collections', label: 'Collections' },
@@ -20,10 +32,10 @@
 	let total = $derived(s ? s.counts.pending + s.counts.done + s.counts.error : 0);
 </script>
 
-<svelte:head><title>Photomap</title></svelte:head>
+<svelte:head><title>Everyphoto</title></svelte:head>
 
 <header bind:offsetHeight={headerHeight}>
-	<a class="brand" href="/">Photomap</a>
+	<a class="brand" href="/">Everyphoto</a>
 	<nav>
 		{#each links as link}
 			<a href={link.href} aria-current={page.url.pathname === link.href ? 'page' : undefined}>{link.label}</a>

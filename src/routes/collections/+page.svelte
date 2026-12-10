@@ -96,7 +96,7 @@
 								Confirm delete
 							</button>
 						{:else}
-							<button class="link" type="button" title="Delete this collection. Its photos stay in Photomap." onclick={() => (confirming = c.id)}>Delete…</button>
+							<button class="link" type="button" title="Delete this collection. Its photos stay in Everyphoto." onclick={() => (confirming = c.id)}>Delete…</button>
 						{/if}
 					{/if}
 				</div>

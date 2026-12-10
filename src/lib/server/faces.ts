@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { createRequire } from 'node:module';
 import { db, tagId } from './db';
 
-const MODEL_PATH = process.env.PHOTOMAP_FACE_MODEL ?? join(process.cwd(), 'models', 'w600k_r50.onnx');
+const MODEL_PATH = process.env.EVERYPHOTO_FACE_MODEL ?? join(process.cwd(), 'models', 'w600k_r50.onnx');
 const DIM = 512;
 const SIZE = 112;
 
