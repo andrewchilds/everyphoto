@@ -96,17 +96,21 @@ function open(): Database.Database {
 	db.exec("CREATE INDEX IF NOT EXISTS photos_color_todo ON photos(id) WHERE color_scanned = 0 AND status = 'done'");
 
 	// Photos whose file has become a cloud placeholder since it was analysed stay in the index,
-	// flagged online_only. Before this column they were set back to 'offline' and hidden, with
-	// their analysis left in place: bring back the ones that still have a thumbnail.
+	// flagged online_only.
 	if (!cols.includes('online_only')) {
 		db.exec(`
 			ALTER TABLE photos ADD COLUMN online_only INTEGER NOT NULL DEFAULT 0;
 			UPDATE photos SET online_only = 1 WHERE status = 'offline';
 		`);
-		const evicted = db
-			.prepare("SELECT id FROM photos WHERE status = 'offline' AND analysed_at IS NOT NULL")
-			.all() as { id: number }[];
-		const restore = db.prepare("UPDATE photos SET status = 'done' WHERE id = ?");
+	}
+	// Before that column they were set back to 'offline' and hidden, with their analysis left in
+	// place: bring back the ones that still have a thumbnail. Checked on every start, because a
+	// server still running the older code can hide more of them after the column was added.
+	const evicted = db
+		.prepare("SELECT id FROM photos WHERE status = 'offline' AND analysed_at IS NOT NULL")
+		.all() as { id: number }[];
+	if (evicted.length) {
+		const restore = db.prepare("UPDATE photos SET status = 'done', online_only = 1 WHERE id = ?");
 		db.transaction(() => {
 			for (const { id } of evicted) if (existsSync(join(THUMB_DIR, `${id}.jpg`))) restore.run(id);
 		})();
