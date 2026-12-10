@@ -6,26 +6,27 @@
 	import TagChip from './TagChip.svelte';
 
 	let {
-		photos,
+		photo,
 		index = $bindable(),
+		count,
 		people,
 		onclose,
 		onchange,
-		onremove,
-		onneedmore
+		onremove
 	}: {
-		photos: Photo[];
+		/** The photo at `index` of `count`; the parent supplies the next one when `index` changes. */
+		photo: Photo;
 		index: number;
+		count: number;
 		people: string[];
 		onclose: () => void;
 		onchange: () => void;
 		onremove: (id: number) => void;
-		onneedmore: () => void;
 	} = $props();
 
 	let detail = $state<PhotoDetail | null>(null);
 	let failed = $state<string | null>(null);
-	let photo = $derived(photos[index]);
+	let photoId = $derived(photo.id);
 	let zoomed = $state(false);
 	// Which removal in the actions menu is waiting for its confirming click.
 	let confirming = $state<'index' | 'file' | null>(null);
@@ -35,7 +36,7 @@
 	async function load(id: number) {
 		try {
 			const d = await api<PhotoDetail>(`/api/photos/${id}`);
-			if (photos[index]?.id === id) detail = d;
+			if (photo.id === id) detail = d;
 		} catch (e) {
 			failed = (e as Error).message;
 		}
@@ -45,13 +46,12 @@
 		detail = null;
 		failed = null;
 		confirming = null;
-		void load(photo.id);
-		if (index >= photos.length - 5) onneedmore();
+		void load(photoId);
 	});
 
 	function step(delta: number) {
 		const n = index + delta;
-		if (n >= 0 && n < photos.length) index = n;
+		if (n >= 0 && n < count) index = n;
 	}
 
 	function onkey(e: KeyboardEvent) {
@@ -104,7 +104,7 @@
 <aside aria-label="Selected photo" transition:fly|global={slide}>
 	<div class="top">
 		<button class="btn icon" type="button" aria-label="Previous photo" disabled={index === 0} onclick={() => step(-1)}>‹</button>
-		<button class="btn icon" type="button" aria-label="Next photo" disabled={index >= photos.length - 1} onclick={() => step(1)}>›</button>
+		<button class="btn icon" type="button" aria-label="Next photo" disabled={index >= count - 1} onclick={() => step(1)}>›</button>
 		<strong>{formatDate(detail?.taken_at ?? photo.taken_at)}</strong>
 		<button class="btn icon close" type="button" aria-label="Close" onclick={onclose}>×</button>
 	</div>

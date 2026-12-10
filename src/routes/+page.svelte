@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import Check from '@lucide/svelte/icons/check';
@@ -10,6 +11,7 @@
 	import PhotoShelf from '#lib/components/PhotoShelf.svelte';
 	import TagChip from '#lib/components/TagChip.svelte';
 	import { indexing, refreshStatus } from '#lib/status.svelte.ts';
+	import { buildLayout, locate, rowAt, rowsBetween, rowTop, GAP, HEAD, type TimelineMonth } from '#lib/timeline.ts';
 
 	// Filter state lives in the URL: ?tags=1,2&range=12m&from=&to=&q=&geo=lat,lon,km
 	// ?view=faces is face mode, which only applies while the filter has exactly one person.
@@ -27,10 +29,15 @@
 
 	let allTags = $state<Tag[]>([]);
 	let years = $state<{ year: string; count: number }[]>([]);
-	let photos = $state<Photo[]>([]);
+	// The outline of the result set: every photo's shape, by month. Photo rows are fetched in
+	// chunks of CHUNK by their position in the result set, only for the part of the grid on screen.
+	const CHUNK = 200;
+	let months = $state.raw<TimelineMonth[]>([]);
+	let facesLayout = $state(false);
+	let chunks = $state.raw<Record<number, Photo[]>>({});
+	let fetching = new Map<number, Promise<void>>();
 	let facets = $state<Tag[]>([]);
 	let total = $state(0);
-	let next = $state<string | null>(null);
 	let loading = $state(false);
 	let failed = $state<string | null>(null);
 	let doneAtLoad = $state(0);
@@ -43,7 +50,7 @@
 	let facePerson = $derived(people.length === 1 ? people[0] : null);
 	let faceMode = $derived(wantFaces && facePerson != null);
 	// The server decides the same thing from the tags, so go by what it sent.
-	let showFaces = $derived(faceMode && photos[0]?.faces != null);
+	let showFaces = $derived(faceMode && facesLayout);
 	let stale = $derived((indexing.status?.counts.done ?? 0) !== doneAtLoad && !loading);
 
 	function setParams(changes: Record<string, string | null>, replace = false) {
@@ -74,95 +81,123 @@
 		years = res.years;
 	}
 
+	const photoAt = (index: number): Photo | undefined => chunks[Math.floor(index / CHUNK)]?.[index % CHUNK];
+	const fetchChunk = async (n: number) =>
+		(await api<{ photos: Photo[] }>(`/api/photos?${query()}&offset=${n * CHUNK}&limit=${CHUNK}`)).photos;
+
+	function ensureChunk(n: number): Promise<void> {
+		if (loading || n < 0 || n * CHUNK >= total || chunks[n]) return Promise.resolve();
+		const known = fetching.get(n);
+		if (known) return known;
+		const id = requestId;
+		const batch = fetching;
+		const done = fetchChunk(n)
+			.then((photos) => {
+				if (id === requestId) chunks = { ...chunks, [n]: photos };
+			})
+			.catch((e) => {
+				if (id === requestId) failed = (e as Error).message;
+			})
+			.finally(() => batch.delete(n));
+		fetching.set(n, done);
+		return done;
+	}
+
+	/** Fetch the photos from index `a` to `b` that aren't loaded yet. */
+	async function ensureRange(a: number, b: number) {
+		const wanted: Promise<void>[] = [];
+		for (let n = Math.floor(Math.max(a, 0) / CHUNK); n <= Math.floor(b / CHUNK); n++) wanted.push(ensureChunk(n));
+		await Promise.all(wanted);
+	}
+
 	async function load() {
 		const id = ++requestId;
 		loading = true;
 		failed = null;
+		// Fetch the photos that will be on screen along with the outline, so both swap in at once:
+		// the same part of the grid on a refresh, the top after a filter change.
+		const openId = openIndex == null ? null : photoAt(openIndex)?.id;
+		const wanted = new Set(anchor && visibleChunks ? span(visibleChunks[0], visibleChunks[1]) : [0]);
+		if (openIndex != null) wanted.add(Math.floor(openIndex / CHUNK));
 		try {
-			const res = await api<{ photos: Photo[]; next: string | null; total: number; facets: Tag[] }>(
-				`/api/photos?${query()}`
-			);
+			const [res, ...lists] = await Promise.all([
+				api<{ months: TimelineMonth[]; faces: boolean; total: number; facets: Tag[] }>(`/api/photos/timeline?${query()}`),
+				...[...wanted].map(fetchChunk)
+			]);
 			if (id !== requestId) return;
-			// Keep the shelf on its photo if the new results still include it; otherwise close it.
-			const openId = openIndex == null ? null : photos[openIndex]?.id;
-			const at = openId == null ? -1 : res.photos.findIndex((p) => p.id === openId);
-			openIndex = at < 0 ? null : at;
-			photos = res.photos;
-			next = res.next;
+			const fresh: Record<number, Photo[]> = {};
+			[...wanted].forEach((n, i) => lists[i].length && (fresh[n] = lists[i]));
+			if (openIndex != null) {
+				// Keep the shelf on its photo if it is still nearby; otherwise on the same position.
+				let at = -1;
+				for (const [n, list] of Object.entries(fresh)) {
+					const j = list.findIndex((p) => p.id === openId);
+					if (j >= 0) at = Number(n) * CHUNK + j;
+				}
+				openIndex = at >= 0 ? at : res.total ? Math.min(openIndex, res.total - 1) : null;
+			}
+			months = res.months;
+			facesLayout = res.faces;
+			chunks = fresh;
+			fetching = new Map();
 			total = res.total;
 			facets = res.facets;
 			doneAtLoad = indexing.status?.counts.done ?? doneAtLoad;
+			if (!anchor) window.scrollTo(0, 0);
 		} catch (e) {
 			if (id === requestId) failed = (e as Error).message;
 		} finally {
 			if (id === requestId) loading = false;
 		}
 	}
-
-	async function loadMore() {
-		if (!next || loading) return;
-		const id = requestId;
-		loading = true;
-		try {
-			const res = await api<{ photos: Photo[]; next: string | null }>(
-				`/api/photos?${query()}&cursor=${encodeURIComponent(next)}`
-			);
-			if (id !== requestId) return;
-			photos.push(...res.photos);
-			next = res.next;
-		} finally {
-			if (id === requestId) loading = false;
-		}
-	}
+	const span = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
 
 	function refresh() {
 		void loadTags();
 		void load();
 	}
 
-	/** A photo was removed from the index in the shelf: drop it here and move on to the next one. */
-	async function removed(id: number) {
+	/** A photo was removed from the index in the shelf: reload, which leaves the shelf on the next one. */
+	async function removed() {
 		await refreshStatus();
-		const at = photos.findIndex((p) => p.id === id);
-		if (at >= 0) {
-			if (photos.length === 1) openIndex = null;
-			else if (openIndex != null && openIndex >= photos.length - 1) openIndex = photos.length - 2;
-			photos.splice(at, 1);
-			total -= 1;
-		}
-		// The analysed count just dropped by one; that is not "more photos indexed".
-		doneAtLoad = indexing.status?.counts.done ?? doneAtLoad;
-		void loadTags();
+		refresh();
 	}
 
 	// Reload whenever the URL's filter changes.
 	$effect(() => {
 		void page.url.search;
 		picked = [];
-		refresh();
+		anchor = null;
+		untrack(refresh);
 	});
 
 	// --- face mode: pick faces and move them to another person ---
 	let picked = $state<number[]>([]);
-	let lastPicked: number | null = null;
+	let lastPicked: { face: number; index: number } | null = null;
 	let moveName = $state('');
 	let moving = $state(false);
 
-	function togglePick(face: number, range: boolean) {
-		const order = photos.flatMap((p) => p.faces ?? []);
-		const a = lastPicked == null ? -1 : order.indexOf(lastPicked);
-		const b = order.indexOf(face);
-		if (range && a >= 0 && b >= 0) {
-			picked = [...new Set([...picked, ...order.slice(Math.min(a, b), Math.max(a, b) + 1)])];
-		} else {
-			picked = picked.includes(face) ? picked.filter((f) => f !== face) : [...picked, face];
+	/** Toggle one face, or with `extend` pick every face from the last one toggled to this one. */
+	async function togglePick(face: number, index: number, extend: boolean) {
+		const last = lastPicked;
+		const here = { face, index };
+		lastPicked = here;
+		if (extend && last) {
+			const [a, b] = last.index <= index ? [last, here] : [here, last];
+			await ensureRange(a.index, b.index);
+			const order = span(a.index, b.index).flatMap((i) => photoAt(i)?.faces ?? []);
+			const [from, to] = [order.indexOf(a.face), order.indexOf(b.face)].sort((x, y) => x - y);
+			if (from >= 0) {
+				picked = [...new Set([...picked, ...order.slice(from, to + 1)])];
+				return;
+			}
 		}
-		lastPicked = face;
+		picked = picked.includes(face) ? picked.filter((f) => f !== face) : [...picked, face];
 	}
 
 	/** A click opens the photo, unless a selection is under way. */
 	function onFaceClick(e: MouseEvent, face: number, index: number) {
-		if (picked.length || e.shiftKey || e.metaKey) togglePick(face, e.shiftKey);
+		if (picked.length || e.shiftKey || e.metaKey) void togglePick(face, index, e.shiftKey);
 		else openIndex = index;
 	}
 
@@ -349,15 +384,6 @@
 		setParams({ range: dates.from || dates.to ? 'custom' : null, from: dates.from || null, to: dates.to || null });
 	}
 
-	// --- infinite scroll ---
-	function sentinel(node: HTMLElement) {
-		const io = new IntersectionObserver((entries) => entries[0].isIntersecting && loadMore(), {
-			rootMargin: '800px'
-		});
-		io.observe(node);
-		return { destroy: () => io.disconnect() };
-	}
-
 	let hasFilter = $derived(selectedIds.length > 0 || range !== 'all' || q !== '' || geo != null);
 	// Colours have their own menu, so they stay out of the facet strip.
 	let visibleFacets = $derived(
@@ -369,31 +395,15 @@
 			.filter((t) => t != null)
 	);
 	let selectedColors = $derived(colorTags.filter((t) => selectedIds.includes(t.id)));
-	// Photos arrive newest first, so months are contiguous runs. `start` is the index of the
-	// month's first photo in `photos`, which is what the lightbox navigates.
-	let months = $derived.by(() => {
-		const out: { key: string; label: string; start: number; photos: Photo[] }[] = [];
-		photos.forEach((photo, i) => {
-			const key = photo.taken_at.slice(0, 7);
-			let last = out[out.length - 1];
-			if (last?.key !== key) out.push((last = { key, label: monthLabel(key), start: i, photos: [] }));
-			last.photos.push(photo);
-		});
-		return out;
-	});
-	function monthLabel(key: string): string {
+	const monthFormat = {
+		long: new Intl.DateTimeFormat(undefined, { month: 'long', year: 'numeric' }),
+		short: new Intl.DateTimeFormat(undefined, { month: 'short', year: 'numeric' })
+	};
+	function monthLabel(key: string, style: 'long' | 'short' = 'long'): string {
 		const d = new Date(`${key}-01T00:00:00`);
-		return isNaN(d.getTime()) ? key : d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+		return isNaN(d.getTime()) ? key : monthFormat[style].format(d);
 	}
 	let filtersHeight = $state(0);
-
-	let shelfOpen = $derived(openIndex != null && photos[openIndex] != null);
-	// Opening the shelf narrows the grid and the arrow keys move the selection, so keep the
-	// selected tile in view.
-	$effect(() => {
-		if (openIndex == null) return;
-		document.querySelector('.tile[aria-current]')?.scrollIntoView({ block: 'nearest' });
-	});
 
 	// Thumbnail row height, remembered per browser.
 	const TILE = { min: 110, max: 280, initial: 170, key: 'photomap.tileSize' };
@@ -414,8 +424,156 @@
 			// storage unavailable
 		}
 	});
-	const aspect = (p: Photo) => (p.width && p.height ? Math.min(Math.max(p.width / p.height, 0.5), 2.5) : 1);
+
+	// --- the grid: laid out in full from the outline, drawn only near the viewport ---
+	let gridEl = $state<HTMLElement>();
+	let gridWidth = $state(0);
+	let layout = $derived(buildLayout(months, gridWidth, tileSize, showFaces));
+	let labels = $derived(months.map((m) => monthLabel(m.key)));
+	// Where things are, as of the last scroll or resize. `viewTop` is how far the top of the
+	// window is below the top of the grid, in coarse steps so scrolling doesn't redraw every frame.
+	let viewTop = $state(0);
+	let viewHeight = $state(0);
+	let gridTop = $state(0); // the grid's offset in the document
+	let stuck = $state(0); // height of the app header and filter bar stuck to the top
+	let scrollMax = $state(0);
+	let scrollbar = $state(0); // width of a scrollbar that takes up space; 0 for overlay scrollbars
+	let activeKey = $state('');
+	let scrolling = $state(false);
+	let scrollTimer: ReturnType<typeof setTimeout>;
+	// The first row under the sticky bars, to put back there when the layout changes under it.
+	let anchor: { index: number; offset: number } | null = null;
+
+	function measure() {
+		if (!gridEl) return;
+		const rect = gridEl.getBoundingClientRect();
+		stuck = (parseFloat(getComputedStyle(gridEl).getPropertyValue('--header-h')) || 0) + filtersHeight;
+		viewTop = Math.round(-rect.top / 100) * 100;
+		viewHeight = window.innerHeight;
+		gridTop = Math.round(rect.top + window.scrollY);
+		scrollMax = Math.max(document.documentElement.scrollHeight - window.innerHeight, 0);
+		scrollbar = window.innerWidth - document.documentElement.clientWidth;
+		const line = stuck + HEAD - rect.top;
+		const at = line > 0 ? rowAt(layout, line) : null;
+		anchor = at && { index: at.index, offset: rowTop(layout, at.month, at.row) - line };
+		activeKey = (at ? layout.months[at.month] : layout.months[0])?.key ?? '';
+	}
+
+	function onScroll() {
+		measure();
+		scrolling = true;
+		clearTimeout(scrollTimer);
+		scrollTimer = setTimeout(() => (scrolling = false), 1200);
+	}
+	// The grid's size is the page's: measure again whenever it has actually changed on screen.
+	$effect(() => {
+		if (!gridEl) return;
+		const observer = new ResizeObserver(measure);
+		observer.observe(gridEl);
+		return () => observer.disconnect();
+	});
+
+	/** Scroll so the grid offset `y` sits `below` pixels under the sticky bars and month heading. */
+	function scrollGridTo(y: number, below = 0) {
+		if (!gridEl) return;
+		const top = gridEl.getBoundingClientRect().top + window.scrollY;
+		window.scrollTo(0, top + y - stuck - HEAD - below);
+	}
+
+	/** Scroll just far enough to bring the photo at `index` into view. */
+	function reveal(index: number) {
+		const at = locate(layout, index);
+		if (!at || !gridEl) return;
+		const y = rowTop(layout, at.month, at.row);
+		const onScreen = gridEl.getBoundingClientRect().top + y;
+		if (onScreen < stuck + HEAD + 8) scrollGridTo(y, 8);
+		else if (onScreen + tileSize > window.innerHeight - 12) window.scrollBy(0, onScreen + tileSize + 12 - window.innerHeight);
+	}
+
+	// A new width, tile size or result set moves every row. Put the row that was at the top back
+	// there, and keep the shelf's photo in view (opening the shelf narrows the grid).
+	let laidOut: typeof layout | undefined;
+	$effect(() => {
+		const current = layout;
+		const open = openIndex;
+		untrack(() => {
+			if (current !== laidOut && anchor) {
+				const at = locate(current, anchor.index);
+				if (at) scrollGridTo(rowTop(current, at.month, at.row), anchor.offset);
+			}
+			laidOut = current;
+			if (open != null) reveal(open);
+			measure();
+		});
+	});
+
+	// One window height is drawn above and below the visible part of the grid.
+	let drawn = $derived(rowsBetween(layout, viewTop - viewHeight, viewTop + 2 * viewHeight));
+	let visibleChunks = $derived.by((): [number, number] | null => {
+		let first = Infinity;
+		let last = -1;
+		for (const rows of drawn.values()) {
+			first = Math.min(first, rows[0].cells[0].index);
+			last = Math.max(last, rows[rows.length - 1].cells.at(-1)!.index);
+		}
+		return last < 0 ? null : [Math.floor(first / CHUNK), Math.floor(last / CHUNK)];
+	});
+	// Fetch the photos for the drawn rows once scrolling pauses, so dragging the scrollbar across
+	// the whole library doesn't fetch everything it passes.
+	let chunkTimer: ReturnType<typeof setTimeout>;
+	$effect(() => {
+		const wanted = visibleChunks;
+		void chunks;
+		void loading;
+		clearTimeout(chunkTimer);
+		if (wanted) chunkTimer = setTimeout(() => void ensureRange(wanted[0] * CHUNK, wanted[1] * CHUNK), 80);
+	});
+
+	// The shelf steps through the whole result set; keep the photos around its position loaded,
+	// and show the last one it had while the next arrives.
+	let shelfPhoto = $state.raw<Photo>();
+	$effect(() => {
+		if (openIndex == null) {
+			shelfPhoto = undefined;
+			return;
+		}
+		const photo = photoAt(openIndex);
+		if (photo) shelfPhoto = photo;
+		void loading;
+		void ensureRange(openIndex - 5, openIndex + 5);
+	});
+	let shelfOpen = $derived(openIndex != null && shelfPhoto != null);
+
+	// --- date list beside the scrollbar: a jump target per month, or per year when there are
+	// more months than MONTH_TICKS. Each label sits level with the middle of the scrollbar's
+	// thumb when the page is scrolled to that date. ---
+	const MONTH_TICKS = 24;
+	const TICK_GAP = 18;
+	let ticks = $derived.by(() => {
+		const top = stuck + 14;
+		const bottom = viewHeight - 14;
+		if (scrollMax < viewHeight || bottom - top < 120) return [];
+		const byMonth = layout.months.length <= MONTH_TICKS;
+		const out: { key: string; label: string; y: number; target: number }[] = [];
+		let year = '';
+		for (const m of layout.months) {
+			if (!byMonth && m.key.slice(0, 4) === year) continue;
+			year = m.key.slice(0, 4);
+			const target = Math.min(Math.max(gridTop + m.top - stuck, 0), scrollMax);
+			const level = Math.max(((target + viewHeight / 2) / (scrollMax + viewHeight)) * viewHeight, top);
+			// A label that would overlap the one before moves down a little; one that would have to
+			// move far, or off the bottom, is left out and the one before stands in for it.
+			const y = out.length ? Math.max(level, out[out.length - 1].y + TICK_GAP) : level;
+			if (y - level > 2 * TICK_GAP || y > bottom) continue;
+			out.push({ key: m.key, label: byMonth ? monthLabel(m.key, 'short') : year, y, target });
+		}
+		return out.length > 1 ? out : [];
+	});
+	// Months run newest first, so the tick in effect is the last one at or after the month on screen.
+	let activeTick = $derived(ticks.findLast((t) => t.key >= activeKey)?.key ?? ticks[0]?.key);
 </script>
+
+<svelte:window onscroll={onScroll} onresize={measure} />
 
 <div class="page" class:shelved={shelfOpen}>
 <section class="filters" bind:offsetHeight={filtersHeight}>
@@ -592,50 +750,69 @@
 	</div>
 {/if}
 
-{#if photos.length}
-	<div style="--filters-h: {filtersHeight}px; --tile-h: {tileSize}px">
-		{#each months as month (month.key)}
-			<section class="month">
-				<h2>{month.label}</h2>
+{#if total > 0}
+	<div class="months" bind:this={gridEl} bind:clientWidth={gridWidth} style="--filters-h: {filtersHeight}px; --tile-h: {tileSize}px">
+		{#each layout.months as month, mi (month.key)}
+			<section class="month" style:height="{month.height}px">
+				<h2>{labels[mi]}</h2>
 				<div class="grid" class:picking={picked.length > 0}>
-					{#each month.photos as photo, j (photo.id)}
-						{#if showFaces}
-							{#each photo.faces ?? [] as face (face)}
-								<div class="tile face" class:picked={picked.includes(face)} aria-current={openIndex === month.start + j ? 'true' : undefined}>
-									<button type="button" class="open" title={formatDate(photo.taken_at)} onclick={(e) => onFaceClick(e, face, month.start + j)}>
-										<img src="/api/faces/{face}" alt="Face from {formatDate(photo.taken_at)}" loading="lazy" />
-									</button>
+					{#each drawn.get(mi) ?? [] as row (row.r)}
+						<div class="row" style:top="{row.r * (tileSize + GAP)}px">
+							{#each row.cells as cell (cell.c)}
+								{@const photo = photoAt(cell.index)}
+								{#if showFaces}
+									{@const face = photo?.faces?.[cell.face]}
+									<div class="tile face" class:picked={face != null && picked.includes(face)} aria-current={openIndex === cell.index ? 'true' : undefined}>
+										{#if photo && face != null}
+											<button type="button" class="open" title={formatDate(photo.taken_at)} onclick={(e) => onFaceClick(e, face, cell.index)}>
+												<img src="/api/faces/{face}" alt="Face from {formatDate(photo.taken_at)}" loading="lazy" />
+											</button>
+											<button
+												type="button"
+												class="check"
+												aria-label="Select this face"
+												aria-pressed={picked.includes(face)}
+												onclick={(e) => togglePick(face, cell.index, e.shiftKey)}
+											>
+												<Check size={14} strokeWidth={3} aria-hidden="true" />
+											</button>
+										{/if}
+									</div>
+								{:else}
 									<button
 										type="button"
-										class="check"
-										aria-label="Select this face"
-										aria-pressed={picked.includes(face)}
-										onclick={(e) => togglePick(face, e.shiftKey)}
+										class="tile"
+										style:width="{cell.width}px"
+										title={photo && formatDate(photo.taken_at)}
+										aria-label={photo ? undefined : 'Photo'}
+										aria-current={openIndex === cell.index ? 'true' : undefined}
+										onclick={() => (openIndex = cell.index)}
 									>
-										<Check size={14} strokeWidth={3} aria-hidden="true" />
+										{#if photo}
+											<img src="/api/photos/{photo.id}/thumb" alt="Photo from {formatDate(photo.taken_at)}" loading="lazy" />
+										{/if}
 									</button>
-								</div>
+								{/if}
 							{/each}
-						{:else}
-						<button
-							type="button"
-							class="tile"
-							style="flex-grow: {aspect(photo) * 100}; flex-basis: {aspect(photo) * tileSize}px"
-							title={formatDate(photo.taken_at)}
-							aria-current={openIndex === month.start + j ? 'true' : undefined}
-							onclick={() => (openIndex = month.start + j)}
-						>
-							<img src="/api/photos/{photo.id}/thumb" alt="Photo from {formatDate(photo.taken_at)}" loading="lazy" />
-						</button>
-						{/if}
+						</div>
 					{/each}
-					<span class="filler"></span>
 				</div>
 			</section>
 		{/each}
 	</div>
-	{#if next}
-		<div class="more" use:sentinel>Loading…</div>
+	{#if ticks.length}
+		<nav class="dates" class:on={scrolling} aria-label="Jump to date" style:--edge="{scrollbar ? 4 : 16}px">
+			{#each ticks as tick (tick.key)}
+				<button
+					type="button"
+					style:top="{tick.y}px"
+					aria-current={tick.key === activeTick ? 'true' : undefined}
+					onclick={() => window.scrollTo(0, tick.target)}
+				>
+					{tick.label}
+				</button>
+			{/each}
+		</nav>
 	{/if}
 {:else if !loading}
 	<p class="empty">
@@ -649,15 +826,15 @@
 	</p>
 {/if}
 
-{#if openIndex != null && photos[openIndex]}
+{#if openIndex != null && shelfPhoto}
 	<PhotoShelf
-		{photos}
+		photo={shelfPhoto}
 		bind:index={openIndex}
+		count={total}
 		people={allTags.filter((t) => t.type === 'person').map((t) => t.name)}
 		onclose={() => (openIndex = null)}
 		onchange={loadTags}
 		onremove={removed}
-		onneedmore={loadMore}
 	/>
 {/if}
 
@@ -825,7 +1002,12 @@
 		padding: 3px;
 		margin: -3px -3px 5px;
 	}
+	/* Heights here are set from the layout in timeline.ts: HEAD for a heading, GAP between tiles. */
 	.month h2 {
+		box-sizing: border-box;
+		height: 36px;
+		overflow: hidden;
+		white-space: nowrap;
 		position: sticky;
 		top: calc(var(--header-h, 0px) + var(--filters-h, 0px));
 		z-index: 2;
@@ -834,8 +1016,10 @@
 		background: var(--bg);
 		text-transform: none;
 	}
-	.grid { display: flex; flex-wrap: wrap; gap: 4px; }
+	.grid { position: relative; }
+	.grid .row { position: absolute; left: 0; right: 0; display: flex; gap: 4px; overflow: hidden; }
 	.tile {
+		flex: none;
 		height: var(--tile-h, 170px);
 		padding: 0;
 		border: 0;
@@ -843,9 +1027,6 @@
 		border-radius: 6px;
 		overflow: hidden;
 		cursor: pointer;
-		min-width: 0;
-		/* Clear the sticky bars when the selection is scrolled into view. */
-		scroll-margin: calc(var(--header-h, 0px) + var(--filters-h, 0px) + 44px) 0 12px;
 		opacity: 0.9;
 		transition: opacity 180ms;
 	}
@@ -853,7 +1034,7 @@
 	.tile[aria-current] { outline: 2px solid var(--accent); outline-offset: 2px; }
 	.tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
 	/* Face mode: square crops, each with a tick to select it. */
-	.tile.face { position: relative; flex: none; width: var(--tile-h, 170px); cursor: default; }
+	.tile.face { position: relative; width: var(--tile-h, 170px); cursor: default; }
 	.face .open { display: block; width: 100%; height: 100%; padding: 0; border: 0; background: none; cursor: pointer; }
 	.face .check {
 		position: absolute;
@@ -874,7 +1055,39 @@
 	.face:hover .check, .face .check:focus-visible, .picking .check, .face.picked .check { opacity: 1; }
 	.face .check[aria-pressed='true'] { background: var(--accent); color: #fff; }
 	.tile.face.picked { opacity: 1; outline: 3px solid var(--accent); outline-offset: -3px; }
-	.filler { flex-grow: 100000; }
-	.more, .empty { text-align: center; color: var(--muted); padding: 40px 0; }
+	/* Jump targets along the right edge, beside the scrollbar; shown while the page scrolls. */
+	.dates {
+		position: fixed;
+		top: 0;
+		right: var(--edge, 16px);
+		z-index: 3;
+		width: 0;
+		opacity: 0;
+		visibility: hidden;
+		transition: opacity 200ms, visibility 0s 200ms;
+	}
+	.dates.on, .dates:hover, .dates:focus-within { opacity: 1; visibility: visible; transition-delay: 0s; }
+	.shelved .dates { right: calc(var(--shelf-w) + 4px); }
+	@media (max-width: 800px) {
+		.shelved .dates { display: none; }
+	}
+	.dates button {
+		position: absolute;
+		right: 0;
+		transform: translateY(-50%);
+		padding: 0 7px;
+		border: 1px solid var(--line);
+		border-radius: 999px;
+		background: var(--surface);
+		color: var(--muted);
+		font-size: 11px;
+		line-height: 16px;
+		font-variant-numeric: tabular-nums;
+		white-space: nowrap;
+		cursor: pointer;
+	}
+	.dates button:hover { color: var(--fg); background: var(--hover); }
+	.dates button[aria-current] { color: var(--surface); background: var(--accent); border-color: var(--accent); font-weight: 600; }
+	.empty { text-align: center; color: var(--muted); padding: 40px 0; }
 	.empty a { color: var(--accent); }
 </style>

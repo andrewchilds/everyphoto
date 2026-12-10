@@ -1,18 +1,15 @@
 import { json } from '@sveltejs/kit';
-import { attachFaces, countPhotos, listPhotos, listTags, parseFilter, singlePerson } from '#lib/server/query.ts';
+import { attachFaces, listPhotos, parseFilter, singlePerson } from '#lib/server/query.ts';
 import type { RequestHandler } from './$types';
 
+/** A window of the matching photos, newest first: ?offset=&limit= on top of the filter. */
 export const GET: RequestHandler = ({ url }) => {
 	const filter = parseFilter(url.searchParams);
-	const cursor = url.searchParams.get('cursor');
-	const limit = Math.min(Number(url.searchParams.get('limit')) || 120, 500);
-	const page = listPhotos(filter, cursor, limit);
+	const offset = Math.max(Math.floor(Number(url.searchParams.get('offset')) || 0), 0);
+	const limit = Math.min(Math.max(Math.floor(Number(url.searchParams.get('limit')) || 200), 1), 500);
+	const photos = listPhotos(filter, offset, limit);
 	// Face mode: with exactly one person in the filter, list their faces in each photo.
 	const person = url.searchParams.has('faces') ? singlePerson(filter.tags) : null;
-	if (person != null) attachFaces(page.photos, person);
-	// First page also carries the total and the tags present in the result set.
-	if (!cursor) {
-		return json({ ...page, total: countPhotos(filter), facets: listTags(filter).slice(0, 400) });
-	}
-	return json(page);
+	if (person != null) attachFaces(photos, person);
+	return json({ photos });
 };

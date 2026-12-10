@@ -94,27 +94,51 @@ export function attachFaces(photos: PhotoSummary[], person: number) {
 	for (const p of photos) p.faces = stmt.all(p.id, person) as number[];
 }
 
-export function listPhotos(filter: PhotoFilter, cursor: string | null, limit: number) {
+/** A window of the matching photos, newest first. */
+export function listPhotos(filter: PhotoFilter, offset: number, limit: number): PhotoSummary[] {
 	const w = where(filter);
-	let sql = `SELECT p.id, p.taken_at, p.width, p.height FROM photos p WHERE ${w.sql}`;
-	const args = [...w.args];
-	if (cursor) {
-		const [takenAt, id] = cursor.split('|');
-		sql += ' AND (p.taken_at, p.id) < (?, ?)';
-		args.push(takenAt, Number(id));
-	}
-	sql += ' ORDER BY p.taken_at DESC, p.id DESC LIMIT ?';
-	args.push(limit + 1);
-	const rows = db.prepare(sql).all(...args) as PhotoSummary[];
-	const more = rows.length > limit;
-	const photos = more ? rows.slice(0, limit) : rows;
-	const last = photos[photos.length - 1];
-	return { photos, next: more && last ? `${last.taken_at}|${last.id}` : null };
+	return db
+		.prepare(
+			`SELECT p.id, p.taken_at, p.width, p.height FROM photos p WHERE ${w.sql}
+			 ORDER BY p.taken_at DESC, p.id DESC LIMIT ? OFFSET ?`
+		)
+		.all(...w.args, limit, offset) as PhotoSummary[];
 }
 
-export function countPhotos(filter: PhotoFilter): number {
+export type TimelineMonth = { key: string; shapes: string };
+
+/** Smallest and largest aspect ratio a tile is drawn at, and the steps between them in a shape code. */
+const ASPECT = { min: 0.5, max: 2.5, steps: 90 };
+
+/**
+ * Every matching photo, newest first, as one character per photo grouped by month ('YYYY-MM').
+ * The character is '!' plus a code: the photo's clamped aspect ratio in ASPECT.steps steps, or
+ * with `person` the number of that person's faces in it. It is enough to lay the whole grid out
+ * before any photo rows are fetched; `shapeCode` in client.ts decodes it.
+ */
+export function listTimeline(filter: PhotoFilter, person: number | null): TimelineMonth[] {
 	const w = where(filter);
-	return (db.prepare(`SELECT COUNT(*) n FROM photos p WHERE ${w.sql}`).get(...w.args) as { n: number }).n;
+	const n = person == null ? '0' : '(SELECT COUNT(*) FROM faces f WHERE f.photo_id = p.id AND f.tag_id = ?)';
+	const rows = db
+		.prepare(
+			`SELECT substr(p.taken_at, 1, 7), p.width, p.height, ${n} FROM photos p WHERE ${w.sql}
+			 ORDER BY p.taken_at DESC, p.id DESC`
+		)
+		.raw()
+		.iterate(...(person == null ? [] : [person]), ...w.args) as IterableIterator<[string, number | null, number | null, number]>;
+	const months: { key: string; codes: number[] }[] = [];
+	let last: (typeof months)[number] | undefined;
+	for (const [key, width, height, faces] of rows) {
+		if (last?.key !== key) months.push((last = { key, codes: [] }));
+		let code: number;
+		if (person != null) code = Math.min(faces, ASPECT.steps);
+		else {
+			const aspect = width && height ? Math.min(Math.max(width / height, ASPECT.min), ASPECT.max) : 1;
+			code = Math.round(((aspect - ASPECT.min) / (ASPECT.max - ASPECT.min)) * ASPECT.steps);
+		}
+		last.codes.push(33 + code);
+	}
+	return months.map((m) => ({ key: m.key, shapes: Buffer.from(m.codes).toString('latin1') }));
 }
 
 export type TagRow = { id: number; type: string; name: string; auto: number; count: number };

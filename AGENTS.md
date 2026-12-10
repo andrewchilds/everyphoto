@@ -48,6 +48,12 @@ There is no test suite. Verify changes by running the app and exercising the API
 - Photo filter state lives in the URL (`tags`, `range`, `from`, `to`, `q`, `geo`). Add new
   filters to `parseFilter` and `where` in `query.ts` so photos, facets and map queries all honour
   them.
+- The Photos page is virtualised. `/api/photos/timeline` returns one character per matching photo
+  (`listTimeline` in `query.ts`), `src/lib/timeline.ts` lays the whole grid out from that, and the
+  page fetches photo rows from `/api/photos?offset=` only for rows near the viewport. Keep the
+  shape encoding in `query.ts` and `timeline.ts` in sync, and `HEAD`/`GAP` in `timeline.ts` in sync
+  with the `.month h2` height and tile gap in the page's CSS. Photos are addressed by their index
+  in the result set, so anything that changes the result set must go through `load()`.
 - `taken_at` is local wall-clock text (`YYYY-MM-DDTHH:MM:SS`), compared as a string.
 - People are tags of type `person`; `faces.tag_id` is the source of truth and `photo_tags` person
   rows are derived from it. Call `invalidateCentroids()` after any change to face assignments.
