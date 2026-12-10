@@ -166,7 +166,11 @@
 				<ul class="faces">
 					{#each detail.faces as face (face.id)}
 						<li>
+							{#if face.tag_id != null}
+							<a class="face" href="/?tags={face.tag_id}" title="Photos of {face.name}" aria-label="Photos of {face.name}"><img src="/api/faces/{face.id}" alt="" /></a>
+						{:else}
 							<img src="/api/faces/{face.id}" alt="" />
+						{/if}
 							<input
 								type="text"
 								list="people-names"
@@ -175,7 +179,7 @@
 								value={face.auto ? '' : (face.name ?? '')}
 								onchange={(e) => nameFace(face.id, face.auto ? null : face.name, e.currentTarget.value)}
 							/>
-							{#if face.auto}<span class="muted">{face.name}</span>{/if}
+							{#if face.auto}<a class="unnamed" href="/?tags={face.tag_id}" title="Photos of {face.name}">{face.name}</a>{/if}
 						</li>
 					{/each}
 				</ul>
@@ -290,9 +294,12 @@
 	.menu .danger { color: var(--danger); font-weight: 600; }
 	.faces { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 	.faces li { display: flex; align-items: center; gap: 8px; }
-	.faces img { width: 44px; height: 44px; border-radius: 6px; flex: none; }
+	.faces img { display: block; width: 44px; height: 44px; border-radius: 6px; flex: none; }
+	.face { flex: none; border-radius: 6px; }
+	.face:hover img { opacity: 0.85; }
 	.faces input { flex: 1; }
-	.faces .muted { font-size: 12px; white-space: nowrap; }
+	.unnamed { font-size: 12px; white-space: nowrap; color: var(--accent); text-decoration: none; }
+	.unnamed:hover { text-decoration: underline; }
 	.tags { display: flex; flex-wrap: wrap; gap: 6px; }
 	pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 12px; margin: 0; color: var(--muted); }
 	.error { color: var(--danger); }
