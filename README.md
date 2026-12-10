@@ -38,6 +38,38 @@ pnpm start      # builds and serves on http://127.0.0.1:5174
   photo in the built-in Starred collection. Find similar, on a collection, lists the photos outside
   it that look most like the ones in it, closest first, to pick from and add.
 
+## Demo
+
+Screen recordings of the app on a demo library of 362 public-domain photos from Wikimedia Commons.
+
+**Library.** Adding a folder and watching it being indexed.
+
+<!-- video: 1-library.mp4 -->
+
+**Browse.** The timeline, the date list, thumbnail size and grouping, the photo panel.
+
+<!-- video: 2-browse.mp4 -->
+
+**Search.** Tag search, narrowing by shared tags, color and date filters, text search, the Tags page.
+
+<!-- video: 3-search.mp4 -->
+
+**Map.** Piles of photos on the map, and filtering to a circle drawn on it.
+
+<!-- video: 4-map.mp4 -->
+
+**People.** Naming face groups, a person's photos, face mode, naming a single face.
+
+<!-- video: 5-people.mp4 -->
+
+**Collections.** Starring, making a collection from a selection, Find similar.
+
+<!-- video: 6-collections.mp4 -->
+
+**Select and edit.** Tagging several photos at once, removing them from the index and restoring them.
+
+<!-- video: 7-select-and-edit.mp4 -->
+
 ## How it works
 
 | Part | Where | What it does |
