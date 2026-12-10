@@ -1,4 +1,5 @@
 import { db } from './db';
+import { STARRED } from '../collections';
 
 export type PhotoFilter = {
 	tags: number[];
@@ -6,10 +7,12 @@ export type PhotoFilter = {
 	to?: string; // inclusive, 'YYYY-MM-DD'
 	q?: string; // full-text search over recognised text
 	geo?: { lat: number; lon: number; km: number }; // within km of a point
+	collection?: number; // in this collection
 };
 
 export function parseFilter(params: URLSearchParams): PhotoFilter {
 	const date = (v: string | null) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
+	const collection = Number(params.get('collection'));
 	return {
 		tags: (params.get('tags') ?? '')
 			.split(',')
@@ -18,7 +21,8 @@ export function parseFilter(params: URLSearchParams): PhotoFilter {
 		from: date(params.get('from')),
 		to: date(params.get('to')),
 		q: params.get('q')?.trim() || undefined,
-		geo: parseGeo(params.get('geo'))
+		geo: parseGeo(params.get('geo')),
+		collection: Number.isInteger(collection) && collection > 0 ? collection : undefined
 	};
 }
 
@@ -36,6 +40,10 @@ function where(filter: PhotoFilter): { sql: string; args: (string | number)[] } 
 	for (const tag of filter.tags) {
 		clauses.push('EXISTS (SELECT 1 FROM photo_tags pt WHERE pt.photo_id = p.id AND pt.tag_id = ?)');
 		args.push(tag);
+	}
+	if (filter.collection) {
+		clauses.push('EXISTS (SELECT 1 FROM collection_photos cp WHERE cp.photo_id = p.id AND cp.collection_id = ?)');
+		args.push(filter.collection);
 	}
 	if (filter.from) {
 		clauses.push('p.taken_at >= ?');
@@ -76,6 +84,7 @@ export type PhotoSummary = {
 	taken_at: string;
 	width: number | null;
 	height: number | null;
+	starred: number; // 1 when it is in the Starred collection
 	faces?: number[]; // face mode: ids of the filtered person's faces in this photo
 };
 
@@ -99,10 +108,12 @@ export function listPhotos(filter: PhotoFilter, offset: number, limit: number): 
 	const w = where(filter);
 	return db
 		.prepare(
-			`SELECT p.id, p.taken_at, p.width, p.height FROM photos p WHERE ${w.sql}
+			`SELECT p.id, p.taken_at, p.width, p.height,
+			        EXISTS (SELECT 1 FROM collection_photos s WHERE s.photo_id = p.id AND s.collection_id = ?) starred
+			 FROM photos p WHERE ${w.sql}
 			 ORDER BY p.taken_at DESC, p.id DESC LIMIT ? OFFSET ?`
 		)
-		.all(...w.args, limit, offset) as PhotoSummary[];
+		.all(STARRED, ...w.args, limit, offset) as PhotoSummary[];
 }
 
 /** The ids of the matching photos in the same order, optionally only a window of them. */
@@ -252,7 +263,13 @@ export function photoDetail(id: number) {
 		)
 		.all(id);
 	const text = (db.prepare('SELECT body FROM photo_text WHERE rowid = ?').get(id) as { body: string } | undefined)?.body;
-	return { ...photo, tags, faces, text: text ?? '' };
+	const collections = db
+		.prepare(
+			`SELECT c.id, c.name FROM collection_photos cp JOIN collections c ON c.id = cp.collection_id
+			 WHERE cp.photo_id = ? ORDER BY c.name`
+		)
+		.all(id);
+	return { ...photo, tags, faces, text: text ?? '', collections };
 }
 
 export function listPeople() {

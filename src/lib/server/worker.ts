@@ -448,8 +448,9 @@ function isRemoved(id: number): boolean {
 }
 
 /**
- * Remove derived data for a photo (tags, faces, text). With `all`, also its cached files and the
- * tags the user added; without, as when it is about to be analysed again, those stay.
+ * Remove derived data for a photo (tags, faces, text). With `all`, also its cached files, the
+ * tags the user added and its place in collections; without, as when it is about to be analysed
+ * again, those stay.
  */
 function clearAnalysis(id: number, all: boolean) {
 	const faces = db.prepare('SELECT idx FROM faces WHERE photo_id = ?').all(id) as { idx: number }[];
@@ -457,6 +458,7 @@ function clearAnalysis(id: number, all: boolean) {
 	db.prepare('DELETE FROM faces WHERE photo_id = ?').run(id);
 	db.prepare('DELETE FROM photo_text WHERE rowid = ?').run(id);
 	if (all) {
+		db.prepare('DELETE FROM collection_photos WHERE photo_id = ?').run(id);
 		for (const f of faces) rmSync(join(FACE_DIR, `${id}_${f.idx}.jpg`), { force: true });
 		rmSync(join(THUMB_DIR, `${id}.jpg`), { force: true });
 		rmSync(join(PREVIEW_DIR, `${id}.jpg`), { force: true });

@@ -1,7 +1,10 @@
 <script lang="ts">
+	import Star from '@lucide/svelte/icons/star';
 	import { api, formatDate, TAG_TYPES, type Photo, type PhotoDetail } from '#lib/client.ts';
+	import { STARRED, type Collection } from '#lib/collections.ts';
 	import { cubicOut } from 'svelte/easing';
 	import { fly } from 'svelte/transition';
+	import CollectionMenu from './CollectionMenu.svelte';
 	import Dropdown from './Dropdown.svelte';
 	import TagChip from './TagChip.svelte';
 
@@ -10,8 +13,11 @@
 		index = $bindable(),
 		count,
 		people,
+		collections,
 		onclose,
 		onchange,
+		oncollection,
+		onstar,
 		onremove
 	}: {
 		/** The photo at `index` of `count`; the parent supplies the next one when `index` changes. */
@@ -19,8 +25,13 @@
 		index: number;
 		count: number;
 		people: string[];
+		collections: Collection[];
 		onclose: () => void;
 		onchange: () => void;
+		/** The photo went into or out of the collection with this id. */
+		oncollection: (id: number) => void;
+		/** Toggle the photo's star; `photo.starred` follows. */
+		onstar: () => void;
 		onremove: (id: number) => void;
 	} = $props();
 
@@ -28,6 +39,9 @@
 	let failed = $state<string | null>(null);
 	let photoId = $derived(photo.id);
 	let zoomed = $state(false);
+	// Starred has its own button; the rest are listed, with a menu of the ones the photo isn't in.
+	let inCollections = $derived(detail?.collections.filter((c) => c.id !== STARRED) ?? []);
+	let otherCollections = $derived(collections.filter((c) => c.id !== STARRED && !inCollections.some((i) => i.id === c.id)));
 	// Which removal in the actions menu is waiting for its confirming click.
 	let confirming = $state<'index' | 'file' | null>(null);
 	// Slides in from the right edge; instant for people who ask for reduced motion.
@@ -78,6 +92,20 @@
 		}
 	}
 
+	/** Put the photo in a collection, by id or by the name of one to find or create, or take it out. */
+	async function setCollection(change: { add: number } | { create: string } | { remove: number }) {
+		const id = photo.id;
+		failed = null;
+		let changed: number | null = null;
+		try {
+			changed = (await api<{ id: number }>('/api/photos/collections', { ids: [id], ...change })).id;
+		} catch (e) {
+			failed = (e as Error).message;
+		}
+		await load(id);
+		if (changed != null) oncollection(changed);
+	}
+
 	/** Take the photo out of the index, and with `file` also move its file to the Trash. */
 	async function remove(file: boolean) {
 		const id = photo.id;
@@ -106,7 +134,10 @@
 		<button class="btn icon" type="button" aria-label="Previous photo" disabled={index === 0} onclick={() => step(-1)}>‹</button>
 		<button class="btn icon" type="button" aria-label="Next photo" disabled={index >= count - 1} onclick={() => step(1)}>›</button>
 		<strong>{formatDate(detail?.taken_at ?? photo.taken_at)}</strong>
-		<button class="btn icon close" type="button" aria-label="Close" onclick={onclose}>×</button>
+		<button class="btn icon star" type="button" aria-label="Starred" aria-pressed={photo.starred === 1} title={photo.starred ? 'Remove from Starred' : 'Add to Starred'} onclick={onstar}>
+			<Star size={16} aria-hidden="true" />
+		</button>
+		<button class="btn icon" type="button" aria-label="Close" onclick={onclose}>×</button>
 	</div>
 
 	<!-- The thumbnail fills in behind the full image while it loads. -->
@@ -160,6 +191,23 @@
 				{/if}
 				<a href="/?range=custom&from={day}&to={day}" onclick={onclose}>this day</a>
 			</p>
+
+			<h2>Collections</h2>
+			<div class="tags">
+				{#each inCollections as c (c.id)}
+					<TagChip tag={{ type: 'collection', name: c.name }} href="/?collection={c.id}" onremove={() => setCollection({ remove: c.id })} />
+				{/each}
+				<Dropdown ariaLabel="Add to a collection">
+					{#snippet label()}Add to collection{/snippet}
+					{#snippet children(close)}
+						<CollectionMenu
+							collections={otherCollections}
+							onadd={(c) => (close(), setCollection({ add: c.id }))}
+							oncreate={(name) => (close(), setCollection({ create: name }))}
+						/>
+					{/snippet}
+				</Dropdown>
+			</div>
 
 			{#if detail.faces.length}
 				<h2>People</h2>
@@ -241,7 +289,9 @@
 	}
 	.top strong { margin-left: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	.icon { width: 30px; height: 30px; padding: 0; font-size: 18px; line-height: 1; flex: none; }
-	.close { margin-left: auto; }
+	.star { display: grid; place-items: center; margin-left: auto; }
+	.star[aria-pressed='true'] { color: var(--star); }
+	.star[aria-pressed='true'] :global(svg) { fill: currentColor; }
 	.photo {
 		display: block;
 		width: 100%;
@@ -300,7 +350,7 @@
 	.faces input { flex: 1; }
 	.unnamed { font-size: 12px; white-space: nowrap; color: var(--accent); text-decoration: none; }
 	.unnamed:hover { text-decoration: underline; }
-	.tags { display: flex; flex-wrap: wrap; gap: 6px; }
+	.tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 	pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 12px; margin: 0; color: var(--muted); }
 	.error { color: var(--danger); }
 	@media (max-width: 800px) {

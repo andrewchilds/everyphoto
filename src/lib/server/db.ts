@@ -78,6 +78,21 @@ function open(): Database.Database {
 		CREATE VIRTUAL TABLE IF NOT EXISTS photo_text USING fts5(body, tokenize = 'unicode61 remove_diacritics 2');
 
 		CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+
+		-- Groups of photos the user puts together by hand. Row 1 is the built-in Starred.
+		CREATE TABLE IF NOT EXISTS collections (
+			id INTEGER PRIMARY KEY,
+			name TEXT NOT NULL UNIQUE COLLATE NOCASE,
+			created_at TEXT NOT NULL DEFAULT (datetime('now'))
+		);
+		CREATE TABLE IF NOT EXISTS collection_photos (
+			collection_id INTEGER NOT NULL REFERENCES collections(id) ON DELETE CASCADE,
+			photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
+			added_at TEXT NOT NULL DEFAULT (datetime('now')),
+			PRIMARY KEY (collection_id, photo_id)
+		) WITHOUT ROWID;
+		CREATE INDEX IF NOT EXISTS collection_photos_photo ON collection_photos(photo_id, collection_id);
+		INSERT OR IGNORE INTO collections(id, name) VALUES (1, 'Starred');
 	`);
 	// Geolocation columns (added after the first release).
 	const cols = (db.prepare('PRAGMA table_info(photos)').all() as { name: string }[]).map((c) => c.name);

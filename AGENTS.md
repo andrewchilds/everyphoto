@@ -46,7 +46,7 @@ There is no test suite. Verify changes by running the app and exercising the API
   `db.ts` (schema, SQL functions) or the worker loop need a server restart to take effect.
 - Schema changes: add an idempotent migration in `open()` in `db.ts` (see the `lat`/`lon`
   columns). Existing databases must keep working; backfill in the worker if needed.
-- Photo filter state lives in the URL (`tags`, `range`, `from`, `to`, `q`, `geo`). Add new
+- Photo filter state lives in the URL (`tags`, `range`, `from`, `to`, `q`, `geo`, `collection`). Add new
   filters to `parseFilter` and `where` in `query.ts` so photos, facets and map queries all honour
   them.
 - The Photos page is virtualised. `/api/photos/timeline` returns one character per matching photo
@@ -63,6 +63,12 @@ There is no test suite. Verify changes by running the app and exercising the API
   (`clearAnalysis` in `worker.ts`). Only `theme`, `object` and `text` tags are added or removed by
   hand (`tags.ts`). A tag the analysis found and the user removed comes back if the photo is
   analysed again.
+- Collections are groups of photos the user makes by hand (`collections`, `collection_photos`;
+  `src/lib/server/collections.ts`). Starred is the row with id `STARRED` (`src/lib/collections.ts`),
+  created with the table; it can't be renamed or deleted, and the star in the shelf toggles a
+  photo's place in it. Membership survives a photo being analysed again and is dropped when the
+  photo is removed from the index. `?collection=<id>` filters the Photos page; changes go through
+  `/api/photos/collections`, for one photo or a selection.
 - People are tags of type `person`; `faces.tag_id` is the source of truth and `photo_tags` person
   rows are derived from it. Call `invalidateCentroids()` after any change to face assignments.
 - `photos.online_only` is 1 while the file is a zero-byte cloud placeholder. Status `offline`

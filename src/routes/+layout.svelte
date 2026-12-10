@@ -9,6 +9,7 @@
 
 	const links = [
 		{ href: '/', label: 'Photos' },
+		{ href: '/collections', label: 'Collections' },
 		{ href: '/tags', label: 'Tags' },
 		{ href: '/map', label: 'Map' },
 		{ href: '/people', label: 'People' },
@@ -60,6 +61,7 @@
 		--object: #4a6fd6;
 		--text-tag: #b7791f;
 		--danger: #b3372f;
+		--star: #d39a00;
 	}
 	@media (prefers-color-scheme: dark) {
 		:global(:root) {
@@ -75,6 +77,7 @@
 			--object: #86a8ff;
 			--text-tag: #dba54a;
 			--danger: #ef7a72;
+			--star: #f0c040;
 		}
 	}
 	:global(body) {

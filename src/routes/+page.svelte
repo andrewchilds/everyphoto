@@ -3,9 +3,12 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import Check from '@lucide/svelte/icons/check';
+	import Star from '@lucide/svelte/icons/star';
 	import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
 	import { api, parseGeo, rangeDates, formatDate, TAG_TYPES, type Geo, type Photo, type Tag } from '#lib/client.ts';
 	import { COLORS } from '#lib/colors.ts';
+	import { STARRED, type Collection } from '#lib/collections.ts';
+	import CollectionMenu from '#lib/components/CollectionMenu.svelte';
 	import Dropdown from '#lib/components/Dropdown.svelte';
 	import LocationDialog from '#lib/components/LocationDialog.svelte';
 	import PhotoShelf from '#lib/components/PhotoShelf.svelte';
@@ -13,7 +16,7 @@
 	import { indexing, refreshStatus } from '#lib/status.svelte.ts';
 	import { buildLayout, locate, rowAt, rowsBetween, rowTop, GAP, HEAD, type TimelineMonth } from '#lib/timeline.ts';
 
-	// Filter state lives in the URL: ?tags=1,2&range=12m&from=&to=&q=&geo=lat,lon,km
+	// Filter state lives in the URL: ?tags=1,2&range=12m&from=&to=&q=&geo=lat,lon,km&collection=3
 	// ?view=faces is face mode, which only applies while the filter has exactly one person.
 	let params = $derived(page.url.searchParams);
 	let selectedIds = $derived(
@@ -24,10 +27,12 @@
 	let to = $derived(params.get('to') ?? '');
 	let q = $derived(params.get('q') ?? '');
 	let geo = $derived(parseGeo(params.get('geo')));
+	let collectionId = $derived(Number(params.get('collection')) || null);
 	let wantFaces = $derived(params.get('view') === 'faces');
 	let locationOpen = $state(false);
 
 	let allTags = $state<Tag[]>([]);
+	let collections = $state<Collection[]>([]);
 	let years = $state<{ year: string; count: number }[]>([]);
 	// The outline of the result set: every photo's shape, by month. Photo rows are fetched in
 	// chunks of CHUNK by their position in the result set, only for the part of the grid on screen.
@@ -46,6 +51,7 @@
 
 	let tagById = $derived(new Map(allTags.map((t) => [t.id, t])));
 	let selected = $derived(selectedIds.map((id) => tagById.get(id)).filter((t) => t != null));
+	let collection = $derived(collections.find((c) => c.id === collectionId));
 	let people = $derived(selected.filter((t) => t.type === 'person'));
 	let facePerson = $derived(people.length === 1 ? people[0] : null);
 	let faceMode = $derived(wantFaces && facePerson != null);
@@ -67,6 +73,7 @@
 		const p = new URLSearchParams();
 		if (withGeo && geo) p.set('geo', `${geo.lat},${geo.lon},${geo.km}`);
 		if (selectedIds.length) p.set('tags', selectedIds.join(','));
+		if (collectionId) p.set('collection', String(collectionId));
 		const dates = rangeDates(range, from, to);
 		if (dates.from) p.set('from', dates.from);
 		if (dates.to) p.set('to', dates.to);
@@ -79,6 +86,10 @@
 		const res = await api<{ tags: Tag[]; years: typeof years }>('/api/tags');
 		allTags = res.tags;
 		years = res.years;
+	}
+
+	async function loadCollections() {
+		collections = (await api<{ collections: Collection[] }>('/api/collections')).collections;
 	}
 
 	const photoAt = (index: number): Photo | undefined => chunks[Math.floor(index / CHUNK)]?.[index % CHUNK];
@@ -154,6 +165,7 @@
 
 	function refresh() {
 		void loadTags();
+		void loadCollections();
 		void load();
 	}
 
@@ -161,6 +173,34 @@
 	async function removed() {
 		await refreshStatus();
 		refresh();
+	}
+
+	/** The shelf's photo went into or out of a collection; if it's the one on show, the results changed. */
+	function collectionChanged(id: number) {
+		void loadCollections();
+		if (id === collectionId) void load();
+	}
+
+	/** Change a loaded photo's row in place. */
+	function patchPhoto(id: number, change: Partial<Photo>) {
+		for (const [n, list] of Object.entries(chunks)) {
+			const i = list.findIndex((p) => p.id === id);
+			if (i >= 0) chunks = { ...chunks, [n]: list.with(i, { ...list[i], ...change }) };
+		}
+	}
+
+	/** Put a photo in Starred or take it out, from its tile or the shelf. */
+	async function toggleStar(photo: Photo) {
+		const on = !photo.starred;
+		patchPhoto(photo.id, { starred: Number(on) });
+		try {
+			await api('/api/photos/collections', { ids: [photo.id], ...(on ? { add: STARRED } : { remove: STARRED }) });
+		} catch (e) {
+			patchPhoto(photo.id, { starred: Number(!on) });
+			failed = (e as Error).message;
+			return;
+		}
+		collectionChanged(STARRED);
 	}
 
 	// Reload whenever the URL's filter changes.
@@ -291,7 +331,7 @@
 			error = (e as Error).message;
 		}
 		lastChosen = null;
-		await Promise.all([refreshStatus(), loadTags(), load()]);
+		await Promise.all([refreshStatus(), loadTags(), loadCollections(), load()]);
 		if (error) failed = error;
 		else after?.(result as T);
 		busy = false;
@@ -327,6 +367,20 @@
 					failed = `${n.toLocaleString()} ${n === 1 ? 'file' : 'files'} could not be moved to the Trash: ${res.failed[0].message}`;
 				}
 			}
+		);
+	}
+
+	const chosenCollections = () => api<{ collections: Collection[] }>('/api/photos/collections', { ids: [...chosen] });
+
+	function addChosenTo(target: { add: number } | { create: string }) {
+		void bulk((ids) => api('/api/photos/collections', { ids, ...target }));
+	}
+
+	function removeChosenFrom(c: Collection) {
+		void bulk(
+			(ids) => api('/api/photos/collections', { ids, remove: c.id }),
+			// Out of the collection on show, they have left the results.
+			() => c.id === collectionId && clearChosen()
 		);
 	}
 
@@ -462,6 +516,7 @@
 			if (range !== 'all') setRange('all');
 			else if (geo) applyGeo(null);
 			else if (selectedIds.length) removeTag(selectedIds[selectedIds.length - 1]);
+			else if (collectionId) setParams({ collection: null });
 		}
 	}
 
@@ -503,7 +558,7 @@
 		setParams({ range: dates.from || dates.to ? 'custom' : null, from: dates.from || null, to: dates.to || null });
 	}
 
-	let hasFilter = $derived(selectedIds.length > 0 || range !== 'all' || q !== '' || geo != null);
+	let hasFilter = $derived(selectedIds.length > 0 || range !== 'all' || q !== '' || geo != null || collectionId != null);
 	// Colours have their own menu, so they stay out of the facet strip.
 	let visibleFacets = $derived(
 		facets.filter((t) => t.type !== 'color' && !selectedIds.includes(t.id)).slice(0, 24)
@@ -697,6 +752,9 @@
 <div class="page" class:shelved={shelfOpen}>
 <section class="filters" bind:offsetHeight={filtersHeight}>
 	<div class="tagbox">
+		{#if collectionId}
+			<TagChip tag={{ type: 'collection', name: collection?.name ?? '…' }} onremove={() => setParams({ collection: null })} />
+		{/if}
 		{#each selected as tag (tag.id)}
 			<TagChip {tag} count={false} onremove={() => removeTag(tag.id)} />
 		{/each}
@@ -713,7 +771,7 @@
 		<div class="picker">
 			<input
 				type="text"
-				placeholder={selected.length || geo || range !== 'all' ? 'Add text or a tag…' : 'Search text or tags, e.g. receipt person:Eliot'}
+				placeholder={selected.length || geo || collectionId || range !== 'all' ? 'Add text or a tag…' : 'Search text or tags, e.g. receipt person:Eliot'}
 				aria-label="Search by text and tag"
 				autocomplete="off"
 				bind:value={input}
@@ -875,6 +933,25 @@
 					</div>
 				{/snippet}
 			</Dropdown>
+			<Dropdown ariaLabel="Add the selected photos to a collection, or remove them from one">
+				{#snippet label()}Collection{/snippet}
+				{#snippet children(close)}
+					{#await chosenCollections()}
+						<p class="muted wait">Loading…</p>
+					{:then res}
+						<CollectionMenu
+							{collections}
+							removable={res.collections}
+							disabled={busy}
+							onadd={(c) => (close(), addChosenTo({ add: c.id }))}
+							oncreate={(name) => (close(), addChosenTo({ create: name }))}
+							onremove={(c) => (close(), removeChosenFrom(c))}
+						/>
+					{:catch e}
+						<p class="error wait">{e.message}</p>
+					{/await}
+				{/snippet}
+			</Dropdown>
 			<Dropdown ariaLabel="Delete the selected photos" onclose={() => (confirming = null)}>
 				{#snippet label()}Delete{/snippet}
 				{#snippet children(close)}
@@ -973,6 +1050,16 @@
 											>
 												<Check size={14} strokeWidth={3} aria-hidden="true" />
 											</button>
+											<button
+												type="button"
+												class="star"
+												aria-label="Starred"
+												aria-pressed={photo.starred === 1}
+												title={photo.starred ? 'Remove from Starred' : 'Add to Starred'}
+												onclick={() => toggleStar(photo)}
+											>
+												<Star size={14} aria-hidden="true" />
+											</button>
 										{/if}
 									</div>
 								{/if}
@@ -999,7 +1086,13 @@
 	{/if}
 {:else if !loading}
 	<p class="empty">
-		{#if hasFilter}
+		{#if collection && collection.count === 0}
+			{#if collection.id === STARRED}
+				No starred photos yet. Open a photo and click its star.
+			{:else}
+				This collection is empty. To add photos, open one and use Add to collection, or select several.
+			{/if}
+		{:else if hasFilter}
 			No photos match these filters.
 		{:else if (indexing.status?.counts.pending ?? 0) > 0}
 			Indexing has started. Photos appear here as they are analysed.
@@ -1015,6 +1108,9 @@
 		bind:index={openIndex}
 		count={total}
 		people={allTags.filter((t) => t.type === 'person').map((t) => t.name)}
+		{collections}
+		oncollection={collectionChanged}
+		onstar={() => shelfPhoto && toggleStar(shelfPhoto)}
 		onclose={() => (openIndex = null)}
 		onchange={loadTags}
 		onremove={removed}
@@ -1177,7 +1273,8 @@
 	.menu.plain button:disabled { opacity: 0.5; cursor: default; }
 	.menu.plain p { margin: 0; padding: 6px 8px; white-space: nowrap; }
 	.menu .danger { color: var(--danger); font-weight: 600; }
-	.selection input { width: 200px; }
+	.wait { margin: 0; padding: 6px 8px; white-space: nowrap; }
+	.selection > input { width: 200px; }
 	.link { border: 0; background: none; color: var(--accent); cursor: pointer; padding: 0; }
 	.error { color: var(--danger); }
 	/* One row: chips that don't fit wrap onto a second line, which the fixed height clips.
@@ -1226,7 +1323,7 @@
 	/* A tile is a button that opens it, with a tick over the corner to select it. */
 	.tile .open { display: block; width: 100%; height: 100%; padding: 0; border: 0; background: none; cursor: pointer; }
 	.tile .open:focus-visible { outline-offset: -2px; }
-	.tile .check {
+	.tile .check, .tile .star {
 		position: absolute;
 		top: 6px;
 		left: 6px;
@@ -1244,6 +1341,11 @@
 	}
 	.tile:hover .check, .tile .check:focus-visible, .picking .check, .tile.picked .check { opacity: 1; }
 	.tile .check[aria-pressed='true'] { background: var(--accent); color: #fff; }
+	/* The star sits in the opposite corner: there on hover, and all the time once it is on. */
+	.tile .star { left: auto; right: 6px; border: 0; color: #fff; }
+	.tile:hover .star, .tile .star:focus-visible, .tile .star[aria-pressed='true'] { opacity: 1; }
+	.tile .star[aria-pressed='true'] { color: #ffcc33; }
+	.tile .star[aria-pressed='true'] :global(svg) { fill: currentColor; }
 	.tile.picked { opacity: 1; outline: 3px solid var(--accent); outline-offset: -3px; }
 	/* Face mode: square crops. */
 	.tile.face { width: var(--tile-h, 170px); }

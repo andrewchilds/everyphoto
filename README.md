@@ -31,7 +31,11 @@ pnpm start      # builds and serves on http://127.0.0.1:5174
   all back. The same menu can also move the photo's file to the Trash.
 - **Select several photos**: tick a photo's corner, shift-click to take everything in between,
   or select every photo the filters match. Then add a tag (new ones are themes unless typed as
-  `object:name` or `text:name`), remove a tag, or remove the photos as above.
+  `object:name` or `text:name`), remove a tag, add them to or remove them from a collection, or
+  remove the photos as above.
+- **Collections**: groups of photos you put together, from the photo panel or a selection.
+  Create, rename and delete them on the Collections page. The star in the photo panel puts a
+  photo in the built-in Starred collection.
 
 ## How it works
 
