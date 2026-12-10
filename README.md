@@ -71,3 +71,8 @@ Set on the Library page, alongside pause and resume.
   on the machine.
 - The face model is InsightFace `buffalo_l` (`w600k_r50.onnx`), licensed for non-commercial use.
 - Videos are ignored.
+
+## License
+
+MIT; see `LICENSE`. This covers the code in this repository. The face model is downloaded
+separately and keeps its own non-commercial license.
