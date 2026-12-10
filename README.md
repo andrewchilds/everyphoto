@@ -35,7 +35,8 @@ pnpm start      # builds and serves on http://127.0.0.1:5174
   remove the photos as above.
 - **Collections**: groups of photos you put together, from the photo panel or a selection.
   Create, rename and delete them on the Collections page. The star in the photo panel puts a
-  photo in the built-in Starred collection.
+  photo in the built-in Starred collection. Find similar, on a collection, lists the photos outside
+  it that look most like the ones in it, closest first, to pick from and add.
 
 ## How it works
 

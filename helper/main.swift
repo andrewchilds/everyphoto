@@ -7,8 +7,11 @@
 //         "labels": [{"name": "beach", "confidence": 0.93}], "text": ["line", …],
 //         "faces": [{"index": 0, "bbox": [x, y, w, h], "quality": 0.6, "crop": "<base64 112x112 RGB>"}]}
 //
+//         "print": "<base64 float32 feature print>",
+//
 // A job with "metaOnly": true returns only width, height, lat and lon. A job with
-// "colorOnly": true returns only colors; its path may be an existing thumbnail.
+// "colorOnly": true returns only colors, and one with "printOnly": true only print; for
+// both, the path may be an existing thumbnail.
 //
 // Source photos are only ever opened for reading. The only files written are the
 // thumbnail and face crops, at the paths the caller supplies.
@@ -225,6 +228,23 @@ func colorShares(_ image: CGImage) -> [String: Double] {
     return shares
 }
 
+/// Vision's feature print of an image, for comparing how alike two photos look: unit length,
+/// as base64 little-endian float32. Always taken from a thumbnail-sized image, so a print made
+/// during analysis and one backfilled from the stored thumbnail are comparable.
+func featurePrint(_ image: CGImage) -> String? {
+    let request = VNGenerateImageFeaturePrintRequest()
+    // Pinned, so prints stay comparable if a later macOS changes the default revision.
+    if #available(macOS 14.0, *) { request.revision = VNGenerateImageFeaturePrintRequestRevision2 }
+    request.imageCropAndScaleOption = .scaleFill
+    guard (try? VNImageRequestHandler(cgImage: image, options: [:]).perform([request])) != nil,
+          let obs = request.results?.first, obs.elementType == .float else { return nil }
+    var v = obs.data.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
+    let norm = v.reduce(0) { $0 + $1 * $1 }.squareRoot()
+    guard norm > 0 else { return nil }
+    for i in v.indices { v[i] /= norm }
+    return v.withUnsafeBufferPointer { Data(buffer: $0) }.base64EncodedString()
+}
+
 func analyse(_ job: [String: Any]) throws -> [String: Any] {
     guard let path = job["path"] as? String else { throw Failure(message: "missing path") }
     let url = URL(fileURLWithPath: path) as CFURL
@@ -255,6 +275,19 @@ func analyse(_ job: [String: Any]) throws -> [String: Any] {
         return ["ok": true, "colors": colorShares(image)]
     }
 
+    if job["printOnly"] as? Bool == true {
+        let small: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceThumbnailMaxPixelSize: thumbMaxPixel,
+        ]
+        guard let image = CGImageSourceCreateThumbnailAtIndex(src, 0, small as CFDictionary) else {
+            throw Failure(message: "cannot decode image")
+        }
+        guard let print = featurePrint(image) else { throw Failure(message: "no feature print") }
+        return ["ok": true, "print": print]
+    }
+
     let opts: [CFString: Any] = [
         kCGImageSourceCreateThumbnailFromImageAlways: true,
         kCGImageSourceCreateThumbnailWithTransform: true,
@@ -265,7 +298,8 @@ func analyse(_ job: [String: Any]) throws -> [String: Any] {
         throw Failure(message: "cannot decode image")
     }
 
-    if let thumbPath = job["thumb"] as? String, let thumb = scaled(image, maxPixel: thumbMaxPixel) {
+    let thumb = scaled(image, maxPixel: thumbMaxPixel)
+    if let thumbPath = job["thumb"] as? String, let thumb = thumb {
         writeJPEG(thumb, to: thumbPath, quality: 0.7)
     }
 
@@ -320,6 +354,7 @@ func analyse(_ job: [String: Any]) throws -> [String: Any] {
     var out: [String: Any] = ["ok": true, "width": width, "height": height,
                               "labels": labels, "text": lines, "faces": faces,
                               "colors": colorShares(image)]
+    if let thumb = thumb, let print = featurePrint(thumb) { out["print"] = print }
     if let d = exifDate(props) { out["takenAt"] = d }
     if let (lat, lon) = gpsPosition(props) { out["lat"] = lat; out["lon"] = lon }
     return out

@@ -87,6 +87,9 @@
 				{/if}
 				<div class="foot">
 					<span class="muted">{c.count.toLocaleString()} {c.count === 1 ? 'photo' : 'photos'}</span>
+					{#if c.count > 0}
+						<a class="link similar" href="/collections/{c.id}/similar" title="Photos outside this collection that look like the ones in it">Find similar</a>
+					{/if}
 					{#if c.id !== STARRED}
 						{#if confirming === c.id}
 							<button class="link danger" type="button" onblur={() => (confirming = null)} onclick={() => change(() => api(`/api/collections/${c.id}`, undefined, 'DELETE'))}>
@@ -118,6 +121,8 @@
 	.starred :global(svg) { color: var(--star); fill: currentColor; }
 	.foot { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 12px; }
 	.link { border: 0; background: none; padding: 0; color: var(--muted); cursor: pointer; }
+	.link.similar { margin-right: auto; text-decoration: none; }
+	.link.similar::before { content: '· '; }
 	.link:hover { color: var(--fg); text-decoration: underline; }
 	.link.danger { color: var(--danger); font-weight: 600; }
 	.error { color: var(--danger); }

@@ -832,6 +832,12 @@
 		</div>
 	</div>
 
+	{#if collection && collection.count > 0}
+		<button class="btn" type="button" title="Photos outside this collection that look like the ones in it" onclick={() => goto(`/collections/${collection.id}/similar`)}>
+			Find similar
+		</button>
+	{/if}
+
 	<Dropdown ariaLabel="Date range: {rangeLabel}" active={range !== 'all'}>
 		{#snippet label()}Date{/snippet}
 		{#snippet children(close)}

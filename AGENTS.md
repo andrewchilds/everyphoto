@@ -71,6 +71,13 @@ There is no test suite. Verify changes by running the app and exercising the API
   photo's place in it. Membership survives a photo being analysed again and is dropped when the
   photo is removed from the index. `?collection=<id>` filters the Photos page; changes go through
   `/api/photos/collections`, for one photo or a selection.
+- "Find similar" on a collection (`/collections/<id>/similar`, `src/lib/server/similar.ts`) ranks
+  the photos outside it by cosine similarity to the member each is most like, using Vision feature
+  prints: unit-length float32 vectors in `photo_prints`, one per photo. The helper always takes a
+  print from a thumbnail-sized image, so prints made during analysis and prints backfilled from
+  stored thumbnails (`print_scanned`, `printOnly` jobs) are comparable; keep it that way, and keep
+  the request's revision pinned. The search is brute force in JS, with large collections thinned
+  to `MAX_SEEDS` members.
 - People are tags of type `person`; `faces.tag_id` is the source of truth and `photo_tags` person
   rows are derived from it. Call `invalidateCentroids()` after any change to face assignments.
 - `photos.online_only` is 1 while the file is a zero-byte cloud placeholder. Status `offline`

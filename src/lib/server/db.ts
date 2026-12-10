@@ -93,6 +93,13 @@ function open(): Database.Database {
 		) WITHOUT ROWID;
 		CREATE INDEX IF NOT EXISTS collection_photos_photo ON collection_photos(photo_id, collection_id);
 		INSERT OR IGNORE INTO collections(id, name) VALUES (1, 'Starred');
+
+		-- Vision feature prints, for finding photos that look alike: unit-length float32 vectors.
+		-- In their own table so that scans of photos don't have to read past them.
+		CREATE TABLE IF NOT EXISTS photo_prints (
+			photo_id INTEGER PRIMARY KEY REFERENCES photos(id) ON DELETE CASCADE,
+			vec BLOB NOT NULL
+		);
 	`);
 	// Geolocation columns (added after the first release).
 	const cols = (db.prepare('PRAGMA table_info(photos)').all() as { name: string }[]).map((c) => c.name);
@@ -110,6 +117,12 @@ function open(): Database.Database {
 		db.exec('ALTER TABLE photos ADD COLUMN color_scanned INTEGER NOT NULL DEFAULT 0');
 	}
 	db.exec("CREATE INDEX IF NOT EXISTS photos_color_todo ON photos(id) WHERE color_scanned = 0 AND status = 'done'");
+
+	// Feature prints (photo_prints). 0 for photos analysed before them; the worker backfills.
+	if (!cols.includes('print_scanned')) {
+		db.exec('ALTER TABLE photos ADD COLUMN print_scanned INTEGER NOT NULL DEFAULT 0');
+	}
+	db.exec("CREATE INDEX IF NOT EXISTS photos_print_todo ON photos(id) WHERE print_scanned = 0 AND status = 'done'");
 
 	// Photos whose file has become a cloud placeholder since it was analysed stay in the index,
 	// flagged online_only.

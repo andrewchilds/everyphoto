@@ -39,6 +39,7 @@ type HelperResult = {
 	text?: string[];
 	faces?: { index: number; bbox: number[]; quality: number; crop: string }[];
 	colors?: Record<string, number>; // share of the image per named colour
+	print?: string; // feature print: base64 float32, unit length
 };
 
 type PhotoRow = { id: number; path: string };
@@ -67,6 +68,8 @@ class Worker {
 	private running = false;
 	private wake: (() => void) | null = null;
 	private scanning = new Set<number>();
+	/** The helper binary predates feature prints and has to be rebuilt before they can be backfilled. */
+	helperOutdated = false;
 	current: string | null = null;
 	lastError: string | null = null;
 	recent: number[] = []; // completion timestamps, for a rate estimate
@@ -246,6 +249,9 @@ class Worker {
 		const geoBackfill = db.prepare("SELECT id, path FROM photos WHERE status = 'done' AND geo_scanned = 0 AND online_only = 0 LIMIT 1");
 		const setGeo = db.prepare('UPDATE photos SET lat = ?, lon = ?, geo_scanned = 1 WHERE id = ?');
 		const colorBackfill = db.prepare("SELECT id, path FROM photos WHERE status = 'done' AND color_scanned = 0 LIMIT 1");
+		const printBackfill = db.prepare(
+			"SELECT id, path, online_only FROM photos WHERE status = 'done' AND print_scanned = 0 LIMIT 1"
+		);
 		while (this.running) {
 			if (this.paused || !this.helperAvailable) {
 				this.stopHelper();
@@ -282,6 +288,33 @@ class Worker {
 					this.stopHelper();
 				}
 				storeColors(uncoloured.id, colors);
+				continue;
+			}
+			// Feature-print backfill for photos analysed before prints were, from the thumbnail like
+			// the colours. A placeholder with no thumbnail has nothing to read and goes without.
+			const unprinted = this.helperOutdated
+				? undefined
+				: (printBackfill.get() as (PhotoRow & { online_only: number }) | undefined);
+			if (unprinted) {
+				this.current = unprinted.path;
+				const thumb = join(THUMB_DIR, `${unprinted.id}.jpg`);
+				const source = existsSync(thumb) ? thumb : unprinted.online_only ? null : unprinted.path;
+				let print: string | undefined;
+				if (source) {
+					try {
+						const r = await this.runHelper({ id: unprinted.id, path: source }, 'printOnly');
+						if (r.ok && r.print === undefined) {
+							// An older helper ignores printOnly and answers with a full analysis.
+							this.helperOutdated = true;
+							this.lastError = 'The helper is out of date: run pnpm build:helper and restart to find similar photos.';
+							continue;
+						}
+						if (r.ok) print = r.print;
+					} catch {
+						this.stopHelper();
+					}
+				}
+				storePrint(unprinted.id, print);
 				continue;
 			}
 			const photo = next.get() as PhotoRow | undefined;
@@ -352,7 +385,7 @@ class Worker {
 		}
 	}
 
-	private runHelper(photo: PhotoRow, only?: 'metaOnly' | 'colorOnly'): Promise<HelperResult> {
+	private runHelper(photo: PhotoRow, only?: 'metaOnly' | 'colorOnly' | 'printOnly'): Promise<HelperResult> {
 		const child = this.ensureHelper();
 		return new Promise((resolve, reject) => {
 			const timer = setTimeout(() => {
@@ -364,13 +397,12 @@ class Worker {
 				resolve(r);
 			};
 			child.stdin.write(
-				JSON.stringify({
-					id: photo.id,
-					path: photo.path,
-					thumb: join(THUMB_DIR, `${photo.id}.jpg`),
-					faceDir: FACE_DIR,
-					...(only ? { [only]: true } : {})
-				}) + '\n'
+				JSON.stringify(
+					// A partial job reads one file and writes nothing, so it gets no paths to write to.
+					only
+						? { id: photo.id, path: photo.path, [only]: true }
+						: { id: photo.id, path: photo.path, thumb: join(THUMB_DIR, `${photo.id}.jpg`), faceDir: FACE_DIR }
+				) + '\n'
 			);
 		});
 	}
@@ -422,8 +454,10 @@ class Worker {
 				db.prepare("UPDATE photos SET taken_at = ?, taken_src = 'exif' WHERE id = ?").run(r.takenAt, photo.id);
 			}
 			db.prepare(
-				"UPDATE photos SET status = 'done', error = NULL, width = ?, height = ?, lat = ?, lon = ?, geo_scanned = 1, color_scanned = 1, analysed_at = datetime('now') WHERE id = ?"
+				"UPDATE photos SET status = 'done', error = NULL, width = ?, height = ?, lat = ?, lon = ?, geo_scanned = 1, color_scanned = 1, print_scanned = 0, analysed_at = datetime('now') WHERE id = ?"
 			).run(r.width ?? null, r.height ?? null, r.lat ?? null, r.lon ?? null, photo.id);
+			// Without a print (an older helper, or Vision gave none) it is left for the backfill.
+			if (r.print) storePrint(photo.id, r.print);
 		})();
 	}
 }
@@ -439,6 +473,17 @@ function storeColors(id: number, colors: HelperResult['colors']) {
 	})();
 }
 
+/** Store a photo's feature print, if it has one, and mark it print-scanned. */
+function storePrint(id: number, print: string | undefined) {
+	db.transaction(() => {
+		if (isRemoved(id)) return;
+		if (print) {
+			db.prepare('INSERT OR REPLACE INTO photo_prints(photo_id, vec) VALUES(?, ?)').run(id, Buffer.from(print, 'base64'));
+		}
+		db.prepare('UPDATE photos SET print_scanned = 1 WHERE id = ?').run(id);
+	})();
+}
+
 function markError(id: number, message: string) {
 	db.prepare("UPDATE photos SET status = 'error', error = ? WHERE id = ? AND status != 'removed'").run(message, id);
 }
@@ -448,7 +493,7 @@ function isRemoved(id: number): boolean {
 }
 
 /**
- * Remove derived data for a photo (tags, faces, text). With `all`, also its cached files, the
+ * Remove derived data for a photo (tags, faces, text, feature print). With `all`, also its cached files, the
  * tags the user added and its place in collections; without, as when it is about to be analysed
  * again, those stay.
  */
@@ -457,6 +502,7 @@ function clearAnalysis(id: number, all: boolean) {
 	db.prepare('DELETE FROM photo_tags WHERE photo_id = ? AND (manual = 0 OR ?)').run(id, all ? 1 : 0);
 	db.prepare('DELETE FROM faces WHERE photo_id = ?').run(id);
 	db.prepare('DELETE FROM photo_text WHERE rowid = ?').run(id);
+	db.prepare('DELETE FROM photo_prints WHERE photo_id = ?').run(id);
 	if (all) {
 		db.prepare('DELETE FROM collection_photos WHERE photo_id = ?').run(id);
 		for (const f of faces) rmSync(join(FACE_DIR, `${id}_${f.idx}.jpg`), { force: true });
