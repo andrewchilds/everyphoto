@@ -2,7 +2,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import Check from '@lucide/svelte/icons/check';
-	import Settings from '@lucide/svelte/icons/settings';
+	import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
 	import { api, parseGeo, rangeDates, formatDate, TAG_TYPES, type Geo, type Photo, type Tag } from '#lib/client.ts';
 	import { COLORS } from '#lib/colors.ts';
 	import Dropdown from '#lib/components/Dropdown.svelte';
@@ -526,10 +526,10 @@
 	<button class="btn" class:active={geo != null} type="button" onclick={() => (locationOpen = true)}>Location…</button>
 
 	<Dropdown ariaLabel="View settings" chevron={false} active={faceMode}>
-		{#snippet label()}<Settings size={16} aria-hidden="true" />{/snippet}
+		{#snippet label()}<SlidersHorizontal size={16} aria-hidden="true" />{/snippet}
 		{#snippet children()}
 			<div class="view">
-				<label class="row">
+				<label class="stack">
 					Thumbnail size
 					<input class="size" type="range" min={TILE.min} max={TILE.max} step="10" bind:value={tileSize} />
 				</label>
@@ -808,7 +808,8 @@
 	.view .row.disabled { color: var(--muted); }
 	.view input[type='checkbox'] { margin: 0; accent-color: var(--accent); }
 	.view .hint { margin: -4px 0 0; font-size: 12px; }
-	.size { flex: 1; min-width: 0; margin: 0; accent-color: var(--accent); cursor: pointer; }
+	.view .stack { display: grid; gap: 6px; }
+	.size { box-sizing: border-box; width: 100%; min-width: 0; margin: 0; accent-color: var(--accent); cursor: pointer; }
 	.selection { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 	.selection input { width: 200px; }
 	.link { border: 0; background: none; color: var(--accent); cursor: pointer; padding: 0; }
