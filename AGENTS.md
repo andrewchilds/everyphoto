@@ -53,7 +53,9 @@ There is no test suite. Verify changes by running the app and exercising the API
   (`listTimeline` in `query.ts`), `src/lib/timeline.ts` lays the whole grid out from that, and the
   page fetches photo rows from `/api/photos?offset=` only for rows near the viewport. Keep the
   shape encoding in `query.ts` and `timeline.ts` in sync, and `HEAD`/`GAP` in `timeline.ts` in sync
-  with the `.month h2` height and tile gap in the page's CSS. Photos are addressed by their index
+  with the `.month h2` height and tile gap in the page's CSS. "Group by" in the view settings
+  (month, year or none; kept in `localStorage`) merges the months on the client with `groupMonths`,
+  so `layout.months` holds groups; the date list and `activeKey` still work from the raw months. Photos are addressed by their index
   in the result set, so anything that changes the result set must go through `load()`.
 - `taken_at` is local wall-clock text (`YYYY-MM-DDTHH:MM:SS`), compared as a string.
 - A selection on the Photos page is a set of photo ids, which can include photos that aren't

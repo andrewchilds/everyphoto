@@ -3,9 +3,28 @@
 
 export type TimelineMonth = { key: string; shapes: string };
 
-/** Space between tiles, and the height of a month's heading. Both match the page's CSS. */
+/** Space between tiles, and the height of a group's heading. Both match the page's CSS. */
 export const GAP = 4;
 export const HEAD = 36;
+
+/** What the grid's headings divide it by. */
+export const GROUPINGS = ['month', 'year', 'none'] as const;
+export type Grouping = (typeof GROUPINGS)[number];
+
+/**
+ * Merge the outline's months into the groups the grid is laid out in: the months themselves,
+ * years (key `YYYY`), or one group with everything (key `all`). The order of photos is the same.
+ */
+export function groupMonths(months: TimelineMonth[], by: Grouping): TimelineMonth[] {
+	if (by === 'month') return months;
+	const out: { key: string; parts: string[] }[] = [];
+	for (const m of months) {
+		const key = by === 'year' ? m.key.slice(0, 4) : 'all';
+		if (out[out.length - 1]?.key !== key) out.push({ key, parts: [] });
+		out[out.length - 1].parts.push(m.shapes);
+	}
+	return out.map((g) => ({ key: g.key, shapes: g.parts.join('') }));
+}
 
 /** Decode one character of `shapes`: see `listTimeline` in server/query.ts. */
 const shapeCode = (shapes: string, i: number) => shapes.charCodeAt(i) - 33;
@@ -24,16 +43,18 @@ export type MonthLayout = {
 	/** Face mode: which of the month's photos each cell belongs to. Otherwise a cell is a photo. */
 	cells: Uint32Array | null;
 };
-export type Layout = { months: MonthLayout[]; height: number; width: number; tile: number };
+/** `months` holds the groups, whatever they are grouped by; `head` is the height of their headings. */
+export type Layout = { months: MonthLayout[]; height: number; width: number; tile: number; head: number };
 /** One tile: the photo's index in the result set, which of its faces (face mode), and its width. */
 export type Cell = { c: number; index: number; face: number; width: number };
 export type Row = { r: number; cells: Cell[] };
 
 /**
- * Lay every month out in rows `tile` high that fill `width`. Photos keep their aspect ratio and
- * each full row is stretched to the width; in face mode every face is a `tile` square.
+ * Lay every group out in rows `tile` high that fill `width`, under a heading `head` high (0 for
+ * none). Photos keep their aspect ratio and each full row is stretched to the width; in face mode
+ * every face is a `tile` square.
  */
-export function buildLayout(months: TimelineMonth[], width: number, tile: number, faces: boolean): Layout {
+export function buildLayout(months: TimelineMonth[], width: number, tile: number, faces: boolean, head = HEAD): Layout {
 	const out: MonthLayout[] = [];
 	let start = 0;
 	let top = 0;
@@ -63,12 +84,12 @@ export function buildLayout(months: TimelineMonth[], width: number, tile: number
 			rows.push(shapes.length);
 		}
 		const n = rows.length - 1;
-		const height = HEAD + Math.max(0, n * (tile + GAP) - GAP);
+		const height = head + Math.max(0, n * (tile + GAP) - GAP);
 		out.push({ key, shapes, start, top, height, rows, cells });
 		start += shapes.length;
 		top += height;
 	}
-	return { months: out, height: top, width, tile };
+	return { months: out, height: top, width, tile, head };
 }
 
 /** Index of the last entry of ascending `list` that is <= x, or -1. */
@@ -97,7 +118,7 @@ function monthAt(layout: Layout, test: (m: MonthLayout) => boolean): number {
 
 /** Offset of a row's top edge from the top of the grid. */
 export function rowTop(layout: Layout, month: number, row: number): number {
-	return layout.months[month].top + HEAD + row * (layout.tile + GAP);
+	return layout.months[month].top + layout.head + row * (layout.tile + GAP);
 }
 
 /** The tiles of one row. */
@@ -150,7 +171,7 @@ export function rowAt(layout: Layout, y: number): { month: number; row: number; 
 	const month = Math.max(monthAt(layout, (m) => m.top <= y), 0);
 	const m = layout.months[month];
 	if (!m || m.rows.length < 2) return null;
-	const row = Math.min(Math.max(Math.floor((y - m.top - HEAD) / (layout.tile + GAP)), 0), m.rows.length - 2);
+	const row = Math.min(Math.max(Math.floor((y - m.top - layout.head) / (layout.tile + GAP)), 0), m.rows.length - 2);
 	const cell = m.rows[row];
 	return { month, row, index: m.start + (m.cells ? m.cells[cell] : cell) };
 }
@@ -162,8 +183,8 @@ export function rowsBetween(layout: Layout, lo: number, hi: number): Map<number,
 	for (let i = Math.max(monthAt(layout, (m) => m.top <= lo), 0); i < layout.months.length; i++) {
 		const m = layout.months[i];
 		if (m.top > hi) break;
-		const first = Math.max(Math.floor((lo - m.top - HEAD) / step), 0);
-		const last = Math.min(Math.floor((hi - m.top - HEAD) / step), m.rows.length - 2);
+		const first = Math.max(Math.floor((lo - m.top - layout.head) / step), 0);
+		const last = Math.min(Math.floor((hi - m.top - layout.head) / step), m.rows.length - 2);
 		const rows: Row[] = [];
 		for (let r = first; r <= last; r++) rows.push({ r, cells: rowCells(layout, i, r) });
 		if (rows.length) out.set(i, rows);

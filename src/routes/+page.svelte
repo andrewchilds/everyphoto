@@ -14,7 +14,7 @@
 	import PhotoShelf from '#lib/components/PhotoShelf.svelte';
 	import TagChip from '#lib/components/TagChip.svelte';
 	import { indexing, refreshStatus } from '#lib/status.svelte.ts';
-	import { buildLayout, locate, rowAt, rowsBetween, rowTop, GAP, HEAD, type TimelineMonth } from '#lib/timeline.ts';
+	import { buildLayout, groupMonths, locate, rowAt, rowsBetween, rowTop, GAP, GROUPINGS, HEAD, type Grouping, type TimelineMonth } from '#lib/timeline.ts';
 
 	// Filter state lives in the URL: ?tags=1,2&range=12m&from=&to=&q=&geo=lat,lon,km&collection=3
 	// ?view=faces is face mode, which only applies while the filter has exactly one person.
@@ -580,7 +580,7 @@
 	let filtersHeight = $state(0);
 
 	// Thumbnail row height, remembered per browser.
-	const TILE = { min: 110, max: 280, initial: 170, key: 'photomap.tileSize' };
+	const TILE = { min: 60, max: 280, initial: 170, key: 'photomap.tileSize' };
 	function storedTileSize(): number {
 		try {
 			const n = Number(localStorage.getItem(TILE.key));
@@ -599,11 +599,38 @@
 		}
 	});
 
+	// What the grid's headings divide it by, remembered per browser.
+	const GROUP_KEY = 'photomap.groupBy';
+	const GROUP_LABELS: Record<Grouping, string> = { month: 'Month', year: 'Year', none: 'None' };
+	function storedGroupBy(): Grouping {
+		try {
+			const stored = localStorage.getItem(GROUP_KEY);
+			const found = GROUPINGS.find((g) => g === stored);
+			if (found) return found;
+		} catch {
+			// storage unavailable
+		}
+		return 'month';
+	}
+	let groupBy = $state(storedGroupBy());
+	$effect(() => {
+		try {
+			localStorage.setItem(GROUP_KEY, groupBy);
+		} catch {
+			// storage unavailable
+		}
+	});
+
 	// --- the grid: laid out in full from the outline, drawn only near the viewport ---
 	let gridEl = $state<HTMLElement>();
 	let gridWidth = $state(0);
-	let layout = $derived(buildLayout(months, gridWidth, tileSize, showFaces));
-	let labels = $derived(months.map((m) => monthLabel(m.key)));
+	let layout = $derived(buildLayout(groupMonths(months, groupBy), gridWidth, tileSize, showFaces, groupBy === 'none' ? 0 : HEAD));
+	let labels = $derived(layout.months.map((m) => (groupBy === 'month' ? monthLabel(m.key) : m.key)));
+	// Index of each month's first photo in the result set, to find months inside larger groups.
+	let monthStarts = $derived.by(() => {
+		let n = 0;
+		return months.map((m) => (n += m.shapes.length) - m.shapes.length);
+	});
 	// Where things are, as of the last scroll or resize. `viewTop` is how far the top of the
 	// window is below the top of the grid, in coarse steps so scrolling doesn't redraw every frame.
 	let viewTop = $state(0);
@@ -627,10 +654,12 @@
 		gridTop = Math.round(rect.top + window.scrollY);
 		scrollMax = Math.max(document.documentElement.scrollHeight - window.innerHeight, 0);
 		scrollbar = window.innerWidth - document.documentElement.clientWidth;
-		const line = stuck + HEAD - rect.top;
+		const line = stuck + layout.head - rect.top;
 		const at = line > 0 ? rowAt(layout, line) : null;
 		anchor = at && { index: at.index, offset: rowTop(layout, at.month, at.row) - line };
-		activeKey = (at ? layout.months[at.month] : layout.months[0])?.key ?? '';
+		// The month of the first photo in that row: the last month starting at or before it.
+		const month = at ? monthStarts.findLastIndex((start) => start <= at.index) : 0;
+		activeKey = months[month]?.key ?? '';
 	}
 
 	function onScroll() {
@@ -647,11 +676,11 @@
 		return () => observer.disconnect();
 	});
 
-	/** Scroll so the grid offset `y` sits `below` pixels under the sticky bars and month heading. */
+	/** Scroll so the grid offset `y` sits `below` pixels under the sticky bars and group heading. */
 	function scrollGridTo(y: number, below = 0) {
 		if (!gridEl) return;
 		const top = gridEl.getBoundingClientRect().top + window.scrollY;
-		window.scrollTo(0, top + y - stuck - HEAD - below);
+		window.scrollTo(0, top + y - stuck - layout.head - below);
 	}
 
 	/** Scroll just far enough to bring the photo at `index` into view. */
@@ -660,7 +689,7 @@
 		if (!at || !gridEl) return;
 		const y = rowTop(layout, at.month, at.row);
 		const onScreen = gridEl.getBoundingClientRect().top + y;
-		if (onScreen < stuck + HEAD + 8) scrollGridTo(y, 8);
+		if (onScreen < stuck + layout.head + 8) scrollGridTo(y, 8);
 		else if (onScreen + tileSize > window.innerHeight - 12) window.scrollBy(0, onScreen + tileSize + 12 - window.innerHeight);
 	}
 
@@ -727,13 +756,16 @@
 		const top = stuck + 14;
 		const bottom = viewHeight - 14;
 		if (scrollMax < viewHeight || bottom - top < 120) return [];
-		const byMonth = layout.months.length <= MONTH_TICKS;
+		const byMonth = months.length <= MONTH_TICKS;
 		const out: { key: string; label: string; y: number; target: number }[] = [];
 		let year = '';
-		for (const m of layout.months) {
+		for (const [i, m] of months.entries()) {
 			if (!byMonth && m.key.slice(0, 4) === year) continue;
+			// The row the month starts in, which is mid-group unless the grid is grouped by month.
+			const at = locate(layout, monthStarts[i]);
+			if (!at) continue;
 			year = m.key.slice(0, 4);
-			const target = Math.min(Math.max(gridTop + m.top - stuck, 0), scrollMax);
+			const target = Math.min(Math.max(gridTop + rowTop(layout, at.month, at.row) - layout.head - stuck, 0), scrollMax);
 			const level = Math.max(((target + viewHeight / 2) / (scrollMax + viewHeight)) * viewHeight, top);
 			// A label that would overlap the one before moves down a little; one that would have to
 			// move far, or off the bottom, is left out and the one before stands in for it.
@@ -868,6 +900,14 @@
 					Thumbnail size
 					<input class="size" type="range" min={TILE.min} max={TILE.max} step="10" bind:value={tileSize} />
 				</label>
+				<div class="stack">
+					<span id="group-by">Group by</span>
+					<div class="segments" role="group" aria-labelledby="group-by">
+						{#each GROUPINGS as g (g)}
+							<button type="button" aria-pressed={groupBy === g} onclick={() => (groupBy = g)}>{GROUP_LABELS[g]}</button>
+						{/each}
+					</div>
+				</div>
 				<label class="row" class:disabled={!facePerson}>
 					<input
 						type="checkbox"
@@ -1002,7 +1042,7 @@
 	<div class="months" bind:this={gridEl} bind:clientWidth={gridWidth} style="--filters-h: {filtersHeight}px; --tile-h: {tileSize}px">
 		{#each layout.months as month, mi (month.key)}
 			<section class="month" style:height="{month.height}px">
-				<h2>{labels[mi]}</h2>
+				{#if layout.head}<h2>{labels[mi]}</h2>{/if}
 				<div class="grid" class:picking={picked.length > 0 || chosen.size > 0}>
 					{#each drawn.get(mi) ?? [] as row (row.r)}
 						<div class="row" style:top="{row.r * (tileSize + GAP)}px">
@@ -1265,6 +1305,12 @@
 	.view input[type='checkbox'] { margin: 0; accent-color: var(--accent); }
 	.view .hint { margin: -4px 0 0; font-size: 12px; }
 	.view .stack { display: grid; gap: 6px; }
+	.segments { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+	.segments button { padding: 4px 0; border: 0; background: none; cursor: pointer; }
+	.segments button + button { border-left: 1px solid var(--line); }
+	.segments button:hover { background: var(--hover); }
+	.segments button[aria-pressed='true'] { background: var(--accent); color: #fff; }
+	.segments button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 	.size { box-sizing: border-box; width: 100%; min-width: 0; margin: 0; accent-color: var(--accent); cursor: pointer; }
 	.selection { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 	/* Menus of actions on the selection: no tick column, and a long list of tags scrolls. */
