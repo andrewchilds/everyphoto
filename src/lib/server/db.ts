@@ -57,6 +57,7 @@ function open(): Database.Database {
 			photo_id INTEGER NOT NULL REFERENCES photos(id) ON DELETE CASCADE,
 			tag_id INTEGER NOT NULL REFERENCES tags(id) ON DELETE CASCADE,
 			confidence REAL NOT NULL DEFAULT 1,
+			manual INTEGER NOT NULL DEFAULT 0, -- 1 when the user added this tag by hand
 			PRIMARY KEY (photo_id, tag_id)
 		) WITHOUT ROWID;
 		CREATE INDEX IF NOT EXISTS photo_tags_tag ON photo_tags(tag_id, photo_id);
@@ -114,6 +115,12 @@ function open(): Database.Database {
 		db.transaction(() => {
 			for (const { id } of evicted) if (existsSync(join(THUMB_DIR, `${id}.jpg`))) restore.run(id);
 		})();
+	}
+
+	// Tags the user added by hand, which analysing the photo again must keep.
+	const tagCols = (db.prepare('PRAGMA table_info(photo_tags)').all() as { name: string }[]).map((c) => c.name);
+	if (!tagCols.includes('manual')) {
+		db.exec('ALTER TABLE photo_tags ADD COLUMN manual INTEGER NOT NULL DEFAULT 0');
 	}
 
 	// Great-circle distance in km.

@@ -29,6 +29,9 @@ pnpm start      # builds and serves on http://127.0.0.1:5174
 - **Remove from index**: hide a photo from the ⋯ menu in the photo panel. The file stays on disk
   and the photo stays hidden across rescans; "Restore removed" on the Library page brings them
   all back. The same menu can also move the photo's file to the Trash.
+- **Select several photos**: tick a photo's corner, shift-click to take everything in between,
+  or select every photo the filters match. Then add a tag (new ones are themes unless typed as
+  `object:name` or `text:name`), remove a tag, or remove the photos as above.
 
 ## How it works
 

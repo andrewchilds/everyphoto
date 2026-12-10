@@ -105,6 +105,15 @@ export function listPhotos(filter: PhotoFilter, offset: number, limit: number): 
 		.all(...w.args, limit, offset) as PhotoSummary[];
 }
 
+/** The ids of the matching photos in the same order, optionally only a window of them. */
+export function listPhotoIds(filter: PhotoFilter, offset = 0, limit = -1): number[] {
+	const w = where(filter);
+	return db
+		.prepare(`SELECT p.id FROM photos p WHERE ${w.sql} ORDER BY p.taken_at DESC, p.id DESC LIMIT ? OFFSET ?`)
+		.pluck()
+		.all(...w.args, limit, offset) as number[];
+}
+
 export type TimelineMonth = { key: string; shapes: string };
 
 /** Smallest and largest aspect ratio a tile is drawn at, and the steps between them in a shape code. */

@@ -12,22 +12,34 @@ const TYPES: Record<string, string> = {
 
 // NSFileManager's trashItem, via JavaScript for Automation. The path is passed as an argument,
 // never interpolated into the script.
+// The paths are passed as arguments, never interpolated into the script. It prints the files it
+// could not move, as JSON: path to reason.
 const TRASH_SCRIPT = `function run(argv) {
 	ObjC.import('Foundation');
-	var err = $();
-	var ok = $.NSFileManager.defaultManager.trashItemAtURLResultingItemURLError($.NSURL.fileURLWithPath(argv[0]), null, err);
-	if (!ok) throw new Error(err.localizedDescription.js);
+	var failed = {};
+	argv.forEach(function (path) {
+		var err = $();
+		var ok = $.NSFileManager.defaultManager.trashItemAtURLResultingItemURLError($.NSURL.fileURLWithPath(path), null, err);
+		if (!ok) failed[path] = err.localizedDescription.js;
+	});
+	return JSON.stringify(failed);
 }`;
 
 /**
- * Move a file to the Trash. This is the only operation that touches a library folder, and only
- * ever for a single photo the user asked to delete.
+ * Move files to the Trash. This is the only operation that touches a library folder, and only
+ * ever for photos the user asked to delete. Resolves to the reason for each file that could not
+ * be moved, by path.
  */
-export function moveToTrash(path: string): Promise<void> {
+export function moveToTrash(paths: string[]): Promise<Record<string, string>> {
+	if (!paths.length) return Promise.resolve({});
 	return new Promise((resolve, reject) => {
-		execFile('/usr/bin/osascript', ['-l', 'JavaScript', '-e', TRASH_SCRIPT, path], (err, _out, stderr) => {
-			if (err) reject(new Error(stderr.trim().replace(/^.*?execution error: (Error: )*/, '').replace(/ \(-?\d+\)$/, '') || err.message));
-			else resolve();
+		execFile('/usr/bin/osascript', ['-l', 'JavaScript', '-e', TRASH_SCRIPT, ...paths], (err, out, stderr) => {
+			if (err) return reject(new Error(stderr.trim().replace(/^.*?execution error: (Error: )*/, '').replace(/ \(-?\d+\)$/, '') || err.message));
+			try {
+				resolve(JSON.parse(out));
+			} catch {
+				reject(new Error('Could not read the result of moving files to the Trash'));
+			}
 		});
 	});
 }

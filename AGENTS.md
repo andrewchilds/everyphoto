@@ -20,8 +20,9 @@ There is no test suite. Verify changes by running the app and exercising the API
 
 - **Never write to, rename or delete anything in a library folder.** Source photos are opened
   read-only. All derived files go under the data directory. The one exception is `moveToTrash`
-  in `files.ts`, which moves a single photo to the Trash when the user confirms "Remove from
-  index and delete file" on it. Do not add other callers or delete files outright.
+  in `files.ts`, which moves photos to the Trash when the user confirms "Remove from index and
+  delete file" on one, or on the photos they selected. `trashPhotos` in `worker.ts` is its only
+  caller. Do not add others or delete files outright.
 - **Do not test against the user's real data or running instance.** Use a scratch data directory
   and a spare port:
   `PHOTOMAP_DATA=/some/scratch/dir pnpm exec vite dev --host 127.0.0.1 --port 5199 --bypass-lock`
@@ -55,6 +56,13 @@ There is no test suite. Verify changes by running the app and exercising the API
   with the `.month h2` height and tile gap in the page's CSS. Photos are addressed by their index
   in the result set, so anything that changes the result set must go through `load()`.
 - `taken_at` is local wall-clock text (`YYYY-MM-DDTHH:MM:SS`), compared as a string.
+- A selection on the Photos page is a set of photo ids, which can include photos that aren't
+  loaded: shift-click and "Select all" get ids from `/api/photos/ids`. Bulk actions post the ids
+  to `/api/photos/tags` and `/api/photos/remove`.
+- Tags the user adds have `photo_tags.manual = 1` and survive the photo being analysed again
+  (`clearAnalysis` in `worker.ts`). Only `theme`, `object` and `text` tags are added or removed by
+  hand (`tags.ts`). A tag the analysis found and the user removed comes back if the photo is
+  analysed again.
 - People are tags of type `person`; `faces.tag_id` is the source of truth and `photo_tags` person
   rows are derived from it. Call `invalidateCentroids()` after any change to face assignments.
 - `photos.online_only` is 1 while the file is a zero-byte cloud placeholder. Status `offline`

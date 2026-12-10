@@ -167,6 +167,7 @@
 	$effect(() => {
 		void page.url.search;
 		picked = [];
+		clearChosen();
 		anchor = null;
 		untrack(refresh);
 	});
@@ -223,6 +224,124 @@
 		} finally {
 			moving = false;
 		}
+	}
+
+	// --- selecting photos, to tag or remove several at once ---
+	// By photo id, so the selection can cover photos that aren't loaded.
+	let chosen = $state.raw<ReadonlySet<number>>(new Set());
+	let lastChosen: number | null = null; // position of the photo last toggled, for shift-click
+	let busy = $state(false);
+	let tagName = $state('');
+	// Which removal in the Delete menu is waiting for its confirming click.
+	let confirming = $state<'index' | 'file' | null>(null);
+	let chosenCount = $derived(`${chosen.size.toLocaleString()} ${chosen.size === 1 ? 'photo' : 'photos'}`);
+	// The tags a photo can be given by hand: people come from faces, colours from the pixels.
+	let editableTags = $derived(allTags.filter((t) => t.type !== 'person' && t.type !== 'color'));
+
+	function clearChosen() {
+		chosen = new Set();
+		lastChosen = null;
+		confirming = null;
+	}
+
+	const fetchIds = async (range = '') => (await api<{ ids: number[] }>(`/api/photos/ids?${query()}${range}`)).ids;
+
+	/** Toggle one photo, or with `extend` select every photo from the last one toggled to this one. */
+	async function toggleChosen(id: number, index: number, extend: boolean) {
+		const last = lastChosen;
+		lastChosen = index;
+		if (extend && last != null && last !== index) {
+			const from = Math.min(last, index);
+			try {
+				const ids = await fetchIds(`&offset=${from}&limit=${Math.abs(last - index) + 1}`);
+				chosen = new Set([...chosen, ...ids]);
+			} catch (e) {
+				failed = (e as Error).message;
+			}
+			return;
+		}
+		const next = new Set(chosen);
+		if (!next.delete(id)) next.add(id);
+		chosen = next;
+	}
+
+	async function chooseAll() {
+		try {
+			chosen = new Set(await fetchIds());
+		} catch (e) {
+			failed = (e as Error).message;
+		}
+	}
+
+	/** A click opens the photo, unless a selection is under way. */
+	function onPhotoClick(e: MouseEvent, photo: Photo | undefined, index: number) {
+		if (photo && (chosen.size || e.shiftKey || e.metaKey)) void toggleChosen(photo.id, index, e.shiftKey);
+		else openIndex = index;
+	}
+
+	/** Run a change to the selected photos, then reload; `after` gets the change's result once the page has. */
+	async function bulk<T>(change: (ids: number[]) => Promise<T>, after?: (result: T) => void) {
+		busy = true;
+		failed = null;
+		let error: string | null = null;
+		let result: T | undefined;
+		try {
+			result = await change([...chosen]);
+		} catch (e) {
+			error = (e as Error).message;
+		}
+		lastChosen = null;
+		await Promise.all([refreshStatus(), loadTags(), load()]);
+		if (error) failed = error;
+		else after?.(result as T);
+		busy = false;
+	}
+
+	function addTagToChosen() {
+		const name = tagName.trim();
+		if (!name) return;
+		void bulk(
+			(ids) => api('/api/photos/tags', { ids, add: name }),
+			() => (tagName = '')
+		);
+	}
+
+	function removeTagFromChosen(tag: Tag) {
+		void bulk(
+			(ids) => api('/api/photos/tags', { ids, remove: tag.id }),
+			// Photos that were only here because of that tag have left the results.
+			() => selectedIds.includes(tag.id) && clearChosen()
+		);
+	}
+
+	/** Take the selected photos out of the index, and with `file` also move their files to the Trash. */
+	function removeChosen(file: boolean) {
+		void bulk(
+			(ids) => api<{ removed: number; failed: { id: number; message: string }[] }>('/api/photos/remove', { ids, file }),
+			(res) => {
+				// Keep the ones that are still here selected, so they can be tried again.
+				chosen = new Set(res.failed.map((f) => f.id));
+				confirming = null;
+				if (res.failed.length) {
+					const n = res.failed.length;
+					failed = `${n.toLocaleString()} ${n === 1 ? 'file' : 'files'} could not be moved to the Trash: ${res.failed[0].message}`;
+				}
+			}
+		);
+	}
+
+	const chosenTags = () => api<{ tags: Tag[] }>('/api/photos/tags', { ids: [...chosen] });
+
+	// A confirm button replaces the item that had focus, so hand the focus over.
+	function focus(node: HTMLElement) {
+		node.focus();
+	}
+
+	/** Escape drops the selection, once nothing else on the page has a use for the key. */
+	function onWindowKey(e: KeyboardEvent) {
+		if (e.key !== 'Escape' || openIndex != null || locationOpen || e.target instanceof HTMLInputElement) return;
+		picked = [];
+		clearChosen();
 	}
 
 	// Adopt the status count once it first arrives, so "new photos" only shows for later changes.
@@ -573,7 +692,7 @@
 	let activeTick = $derived(ticks.findLast((t) => t.key >= activeKey)?.key ?? ticks[0]?.key);
 </script>
 
-<svelte:window onscroll={onScroll} onresize={measure} />
+<svelte:window onscroll={onScroll} onresize={measure} onkeydown={onWindowKey} />
 
 <div class="page" class:shelved={shelfOpen}>
 <section class="filters" bind:offsetHeight={filtersHeight}>
@@ -726,6 +845,58 @@
 				{/each}
 			</datalist>
 		</form>
+	{:else if !showFaces && chosen.size}
+		<form class="selection" onsubmit={(e) => (e.preventDefault(), addTagToChosen())}>
+			<strong>{chosen.size.toLocaleString()} selected</strong>
+			{#if chosen.size < total}
+				<button class="link" type="button" onclick={chooseAll}>Select all {total.toLocaleString()}</button>
+			{/if}
+			<input type="text" list="tag-names" placeholder="Tag to add" aria-label="Tag to add to the selected photos" autocomplete="off" bind:value={tagName} />
+			<button class="btn" type="submit" disabled={!tagName.trim() || busy}>Add tag</button>
+			<Dropdown ariaLabel="Remove a tag from the selected photos">
+				{#snippet label()}Remove tag{/snippet}
+				{#snippet children(close)}
+					<div class="menu plain">
+						{#await chosenTags()}
+							<p class="muted">Loading…</p>
+						{:then { tags }}
+							{#each tags as tag (tag.id)}
+								<button type="button" disabled={busy} onclick={() => (close(), removeTagFromChosen(tag))}>
+									<span class="swatch {tag.type}"></span>
+									<span class="muted">{tag.type}:</span>{tag.name}
+									<span class="muted n">{tag.count.toLocaleString()}</span>
+								</button>
+							{:else}
+								<p class="muted">These photos have no tags to remove.</p>
+							{/each}
+						{:catch e}
+							<p class="error">{e.message}</p>
+						{/await}
+					</div>
+				{/snippet}
+			</Dropdown>
+			<Dropdown ariaLabel="Delete the selected photos" onclose={() => (confirming = null)}>
+				{#snippet label()}Delete{/snippet}
+				{#snippet children(close)}
+					<div class="menu plain">
+						{#if confirming === 'index'}
+							<button class="danger" type="button" use:focus disabled={busy} onclick={() => (close(), removeChosen(false))}>Confirm: remove {chosenCount} from index</button>
+						{:else}
+							<button type="button" title="Hide these photos from Photomap. The files stay on disk." onclick={() => (confirming = 'index')}>Remove from index…</button>
+						{/if}
+						{#if confirming === 'file'}
+							<button class="danger" type="button" use:focus disabled={busy} onclick={() => (close(), removeChosen(true))}>Confirm: move {chosenCount} to Trash</button>
+						{:else}
+							<button type="button" title="Remove these photos from Photomap and move their files to the Trash." onclick={() => (confirming = 'file')}>Remove from index and delete files…</button>
+						{/if}
+					</div>
+				{/snippet}
+			</Dropdown>
+			<button class="btn" type="button" onclick={clearChosen}>Cancel</button>
+			<datalist id="tag-names">
+				{#each editableTags as t (t.id)}<option value={t.name}></option>{/each}
+			</datalist>
+		</form>
 	{/if}
 </section>
 
@@ -755,7 +926,7 @@
 		{#each layout.months as month, mi (month.key)}
 			<section class="month" style:height="{month.height}px">
 				<h2>{labels[mi]}</h2>
-				<div class="grid" class:picking={picked.length > 0}>
+				<div class="grid" class:picking={picked.length > 0 || chosen.size > 0}>
 					{#each drawn.get(mi) ?? [] as row (row.r)}
 						<div class="row" style:top="{row.r * (tileSize + GAP)}px">
 							{#each row.cells as cell (cell.c)}
@@ -779,19 +950,31 @@
 										{/if}
 									</div>
 								{:else}
-									<button
-										type="button"
-										class="tile"
-										style:width="{cell.width}px"
-										title={photo && formatDate(photo.taken_at)}
-										aria-label={photo ? undefined : 'Photo'}
-										aria-current={openIndex === cell.index ? 'true' : undefined}
-										onclick={() => (openIndex = cell.index)}
-									>
+									{@const on = photo != null && chosen.has(photo.id)}
+									<div class="tile" class:picked={on} style:width="{cell.width}px" aria-current={openIndex === cell.index ? 'true' : undefined}>
+										<button
+											type="button"
+											class="open"
+											title={photo && formatDate(photo.taken_at)}
+											aria-label={photo ? undefined : 'Photo'}
+											onclick={(e) => onPhotoClick(e, photo, cell.index)}
+										>
+											{#if photo}
+												<img src="/api/photos/{photo.id}/thumb" alt="Photo from {formatDate(photo.taken_at)}" loading="lazy" />
+											{/if}
+										</button>
 										{#if photo}
-											<img src="/api/photos/{photo.id}/thumb" alt="Photo from {formatDate(photo.taken_at)}" loading="lazy" />
+											<button
+												type="button"
+												class="check"
+												aria-label="Select this photo"
+												aria-pressed={on}
+												onclick={(e) => toggleChosen(photo.id, cell.index, e.shiftKey)}
+											>
+												<Check size={14} strokeWidth={3} aria-hidden="true" />
+											</button>
 										{/if}
-									</button>
+									</div>
 								{/if}
 							{/each}
 						</div>
@@ -988,6 +1171,12 @@
 	.view .stack { display: grid; gap: 6px; }
 	.size { box-sizing: border-box; width: 100%; min-width: 0; margin: 0; accent-color: var(--accent); cursor: pointer; }
 	.selection { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+	/* Menus of actions on the selection: no tick column, and a long list of tags scrolls. */
+	.menu.plain { max-height: 320px; overflow-y: auto; }
+	.menu.plain button { padding-left: 8px; }
+	.menu.plain button:disabled { opacity: 0.5; cursor: default; }
+	.menu.plain p { margin: 0; padding: 6px 8px; white-space: nowrap; }
+	.menu .danger { color: var(--danger); font-weight: 600; }
 	.selection input { width: 200px; }
 	.link { border: 0; background: none; color: var(--accent); cursor: pointer; padding: 0; }
 	.error { color: var(--danger); }
@@ -1019,6 +1208,7 @@
 	.grid { position: relative; }
 	.grid .row { position: absolute; left: 0; right: 0; display: flex; gap: 4px; overflow: hidden; }
 	.tile {
+		position: relative;
 		flex: none;
 		height: var(--tile-h, 170px);
 		padding: 0;
@@ -1030,13 +1220,13 @@
 		opacity: 0.9;
 		transition: opacity 180ms;
 	}
-	.tile:hover, .tile:focus-visible, .tile[aria-current] { opacity: 1; }
+	.tile:hover, .tile:focus-within, .tile[aria-current] { opacity: 1; }
 	.tile[aria-current] { outline: 2px solid var(--accent); outline-offset: 2px; }
 	.tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
-	/* Face mode: square crops, each with a tick to select it. */
-	.tile.face { position: relative; width: var(--tile-h, 170px); cursor: default; }
-	.face .open { display: block; width: 100%; height: 100%; padding: 0; border: 0; background: none; cursor: pointer; }
-	.face .check {
+	/* A tile is a button that opens it, with a tick over the corner to select it. */
+	.tile .open { display: block; width: 100%; height: 100%; padding: 0; border: 0; background: none; cursor: pointer; }
+	.tile .open:focus-visible { outline-offset: -2px; }
+	.tile .check {
 		position: absolute;
 		top: 6px;
 		left: 6px;
@@ -1052,9 +1242,11 @@
 		cursor: pointer;
 		opacity: 0;
 	}
-	.face:hover .check, .face .check:focus-visible, .picking .check, .face.picked .check { opacity: 1; }
-	.face .check[aria-pressed='true'] { background: var(--accent); color: #fff; }
-	.tile.face.picked { opacity: 1; outline: 3px solid var(--accent); outline-offset: -3px; }
+	.tile:hover .check, .tile .check:focus-visible, .picking .check, .tile.picked .check { opacity: 1; }
+	.tile .check[aria-pressed='true'] { background: var(--accent); color: #fff; }
+	.tile.picked { opacity: 1; outline: 3px solid var(--accent); outline-offset: -3px; }
+	/* Face mode: square crops. */
+	.tile.face { width: var(--tile-h, 170px); }
 	/* Jump targets along the right edge, beside the scrollbar; shown while the page scrolls. */
 	.dates {
 		position: fixed;

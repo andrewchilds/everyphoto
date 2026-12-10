@@ -447,13 +447,16 @@ function isRemoved(id: number): boolean {
 	return db.prepare("SELECT 1 FROM photos WHERE id = ? AND status = 'removed'").get(id) != null;
 }
 
-/** Remove derived data for a photo (tags, faces, text, cached files). */
-function clearAnalysis(id: number, files: boolean) {
+/**
+ * Remove derived data for a photo (tags, faces, text). With `all`, also its cached files and the
+ * tags the user added; without, as when it is about to be analysed again, those stay.
+ */
+function clearAnalysis(id: number, all: boolean) {
 	const faces = db.prepare('SELECT idx FROM faces WHERE photo_id = ?').all(id) as { idx: number }[];
-	db.prepare('DELETE FROM photo_tags WHERE photo_id = ?').run(id);
+	db.prepare('DELETE FROM photo_tags WHERE photo_id = ? AND (manual = 0 OR ?)').run(id, all ? 1 : 0);
 	db.prepare('DELETE FROM faces WHERE photo_id = ?').run(id);
 	db.prepare('DELETE FROM photo_text WHERE rowid = ?').run(id);
-	if (files) {
+	if (all) {
 		for (const f of faces) rmSync(join(FACE_DIR, `${id}_${f.idx}.jpg`), { force: true });
 		rmSync(join(THUMB_DIR, `${id}.jpg`), { force: true });
 		rmSync(join(PREVIEW_DIR, `${id}.jpg`), { force: true });
@@ -484,36 +487,69 @@ function prunePeople() {
 }
 
 /**
- * Take one photo out of the index. Its row stays as a tombstone (status 'removed') so rescans
- * don't add the file back; the scan drops the row once the file itself is gone. The source file
- * is untouched.
+ * Take photos out of the index. Their rows stay as tombstones (status 'removed') so rescans
+ * don't add the files back; the scan drops a row once the file itself is gone. The source files
+ * are untouched. Returns how many were removed.
  */
-export function excludePhoto(id: number): boolean {
+export function excludePhotos(ids: number[]): number {
+	const mark = db.prepare("UPDATE photos SET status = 'removed', error = NULL WHERE id = ? AND status != 'removed'");
 	const changed = db.transaction(() => {
-		const res = db.prepare("UPDATE photos SET status = 'removed', error = NULL WHERE id = ? AND status != 'removed'").run(id);
-		if (!res.changes) return false;
-		clearAnalysis(id, true);
-		prunePeople();
-		return true;
+		let n = 0;
+		for (const id of ids) {
+			if (!mark.run(id).changes) continue;
+			clearAnalysis(id, true);
+			n++;
+		}
+		if (n) prunePeople();
+		return n;
 	})();
 	if (changed) invalidateCentroids();
 	return changed;
 }
 
+export function excludePhoto(id: number): boolean {
+	return excludePhotos([id]) > 0;
+}
+
+export type TrashResult = { removed: number; failed: { id: number; message: string }[] };
+
 /**
- * Move a photo's file to the Trash and forget the photo. No tombstone is needed: the file is no
- * longer in the folder. If the file can't be trashed this throws and the index is left alone.
+ * Move photos' files to the Trash and forget the photos. No tombstones are needed: the files are
+ * no longer in the folder. A photo whose file can't be trashed is left in the index and listed
+ * in `failed`.
  */
+export async function trashPhotos(ids: number[]): Promise<TrashResult> {
+	const find = db.prepare('SELECT path FROM photos WHERE id = ?').pluck();
+	const result: TrashResult = { removed: 0, failed: [] };
+	// A batch at a time, to stay well inside the limit on a command's arguments.
+	for (let i = 0; i < ids.length; i += 100) {
+		const paths = new Map<number, string>();
+		for (const id of ids.slice(i, i + 100)) {
+			const path = find.get(id) as string | undefined;
+			if (path != null) paths.set(id, path);
+		}
+		const errors = await moveToTrash([...paths.values()].filter((path) => existsSync(path)));
+		const gone: number[] = [];
+		for (const [id, path] of paths) {
+			if (errors[path]) result.failed.push({ id, message: errors[path] });
+			else gone.push(id);
+		}
+		if (!gone.length) continue;
+		db.transaction(() => {
+			for (const id of gone) removePhoto(id);
+			prunePeople();
+		})();
+		invalidateCentroids();
+		result.removed += gone.length;
+	}
+	return result;
+}
+
+/** As `trashPhotos` for one photo; throws if its file can't be trashed. */
 export async function trashPhoto(id: number): Promise<boolean> {
-	const row = db.prepare('SELECT path FROM photos WHERE id = ?').get(id) as { path: string } | undefined;
-	if (!row) return false;
-	if (existsSync(row.path)) await moveToTrash(row.path);
-	db.transaction(() => {
-		removePhoto(id);
-		prunePeople();
-	})();
-	invalidateCentroids();
-	return true;
+	const { removed, failed } = await trashPhotos([id]);
+	if (failed.length) throw new Error(failed[0].message);
+	return removed > 0;
 }
 
 /** Put every removed photo back in the queue to be analysed again. */
