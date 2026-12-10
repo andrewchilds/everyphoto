@@ -181,11 +181,16 @@ export const renamePerson = db.transaction((id: number, rawName: string): number
 });
 
 /** Move one face to the named person (created if needed), or detach it with an empty name. */
-export const reassignFace = db.transaction((faceId: number, rawName: string) => {
-	const face = db.prepare('SELECT photo_id FROM faces WHERE id = ?').get(faceId) as
-		| { photo_id: number }
-		| undefined;
-	if (!face) throw new Error('Face not found');
+export function reassignFace(faceId: number, rawName: string) {
+	if (!db.prepare('SELECT 1 FROM faces WHERE id = ?').get(faceId)) throw new Error('Face not found');
+	reassignFaces([faceId], rawName);
+}
+
+/**
+ * Move faces to the named person (created if needed), or detach them with an empty name.
+ * Ids that no longer exist are skipped. Returns the person's tag id, or null when detaching.
+ */
+export const reassignFaces = db.transaction((faceIds: number[], rawName: string): number | null => {
 	const name = rawName.trim();
 	let tag: number | null = null;
 	if (name) {
@@ -194,8 +199,17 @@ export const reassignFace = db.transaction((faceId: number, rawName: string) => 
 			.get(name) as { id: number } | undefined;
 		tag = existing?.id ?? tagId('person', name, 0);
 	}
-	db.prepare('UPDATE faces SET tag_id = ?, manual = 1 WHERE id = ?').run(tag, faceId);
-	syncPersonTags([face.photo_id]);
+	const find = db.prepare('SELECT photo_id FROM faces WHERE id = ?');
+	const move = db.prepare('UPDATE faces SET tag_id = ?, manual = 1 WHERE id = ?');
+	const photos = new Set<number>();
+	for (const id of faceIds) {
+		const face = find.get(id) as { photo_id: number } | undefined;
+		if (!face) continue;
+		move.run(tag, id);
+		photos.add(face.photo_id);
+	}
+	syncPersonTags([...photos]);
 	dropEmptyPeople();
 	invalidateCentroids();
+	return tag;
 });

@@ -71,7 +71,28 @@ function where(filter: PhotoFilter): { sql: string; args: (string | number)[] } 
 	return { sql: clauses.join(' AND '), args };
 }
 
-export type PhotoSummary = { id: number; taken_at: string; width: number | null; height: number | null };
+export type PhotoSummary = {
+	id: number;
+	taken_at: string;
+	width: number | null;
+	height: number | null;
+	faces?: number[]; // face mode: ids of the filtered person's faces in this photo
+};
+
+/** The person tag among `tags`, if there is exactly one. */
+export function singlePerson(tags: number[]): number | null {
+	if (!tags.length) return null;
+	const rows = db
+		.prepare(`SELECT id FROM tags WHERE type = 'person' AND id IN (${tags.map(() => '?').join(',')})`)
+		.all(...tags) as { id: number }[];
+	return rows.length === 1 ? rows[0].id : null;
+}
+
+/** Give each photo the ids of that person's faces in it, left to right. */
+export function attachFaces(photos: PhotoSummary[], person: number) {
+	const stmt = db.prepare('SELECT id FROM faces WHERE photo_id = ? AND tag_id = ? ORDER BY x').pluck();
+	for (const p of photos) p.faces = stmt.all(p.id, person) as number[];
+}
 
 export function listPhotos(filter: PhotoFilter, cursor: string | null, limit: number) {
 	const w = where(filter);

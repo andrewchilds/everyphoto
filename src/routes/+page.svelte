@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
+	import Check from '@lucide/svelte/icons/check';
+	import Settings from '@lucide/svelte/icons/settings';
 	import { api, parseGeo, rangeDates, formatDate, TAG_TYPES, type Geo, type Photo, type Tag } from '#lib/client.ts';
 	import { COLORS } from '#lib/colors.ts';
 	import Dropdown from '#lib/components/Dropdown.svelte';
@@ -10,6 +12,7 @@
 	import { indexing, refreshStatus } from '#lib/status.svelte.ts';
 
 	// Filter state lives in the URL: ?tags=1,2&range=12m&from=&to=&q=&geo=lat,lon,km
+	// ?view=faces is face mode, which only applies while the filter has exactly one person.
 	let params = $derived(page.url.searchParams);
 	let selectedIds = $derived(
 		(params.get('tags') ?? '').split(',').map(Number).filter((n) => n > 0)
@@ -19,6 +22,7 @@
 	let to = $derived(params.get('to') ?? '');
 	let q = $derived(params.get('q') ?? '');
 	let geo = $derived(parseGeo(params.get('geo')));
+	let wantFaces = $derived(params.get('view') === 'faces');
 	let locationOpen = $state(false);
 
 	let allTags = $state<Tag[]>([]);
@@ -35,6 +39,11 @@
 
 	let tagById = $derived(new Map(allTags.map((t) => [t.id, t])));
 	let selected = $derived(selectedIds.map((id) => tagById.get(id)).filter((t) => t != null));
+	let people = $derived(selected.filter((t) => t.type === 'person'));
+	let facePerson = $derived(people.length === 1 ? people[0] : null);
+	let faceMode = $derived(wantFaces && facePerson != null);
+	// The server decides the same thing from the tags, so go by what it sent.
+	let showFaces = $derived(faceMode && photos[0]?.faces != null);
 	let stale = $derived((indexing.status?.counts.done ?? 0) !== doneAtLoad && !loading);
 
 	function setParams(changes: Record<string, string | null>, replace = false) {
@@ -55,6 +64,7 @@
 		if (dates.from) p.set('from', dates.from);
 		if (dates.to) p.set('to', dates.to);
 		if (q) p.set('q', q);
+		if (withGeo && wantFaces) p.set('faces', '1');
 		return p.toString();
 	}
 
@@ -128,8 +138,57 @@
 	// Reload whenever the URL's filter changes.
 	$effect(() => {
 		void page.url.search;
+		picked = [];
 		refresh();
 	});
+
+	// --- face mode: pick faces and move them to another person ---
+	let picked = $state<number[]>([]);
+	let lastPicked: number | null = null;
+	let moveName = $state('');
+	let moving = $state(false);
+
+	function togglePick(face: number, range: boolean) {
+		const order = photos.flatMap((p) => p.faces ?? []);
+		const a = lastPicked == null ? -1 : order.indexOf(lastPicked);
+		const b = order.indexOf(face);
+		if (range && a >= 0 && b >= 0) {
+			picked = [...new Set([...picked, ...order.slice(Math.min(a, b), Math.max(a, b) + 1)])];
+		} else {
+			picked = picked.includes(face) ? picked.filter((f) => f !== face) : [...picked, face];
+		}
+		lastPicked = face;
+	}
+
+	/** A click opens the photo, unless a selection is under way. */
+	function onFaceClick(e: MouseEvent, face: number, index: number) {
+		if (picked.length || e.shiftKey || e.metaKey) togglePick(face, e.shiftKey);
+		else openIndex = index;
+	}
+
+	/** Move the picked faces to the named person; an empty name leaves them with nobody. */
+	async function movePicked(name: string) {
+		const person = facePerson?.id;
+		moving = true;
+		failed = null;
+		try {
+			const { id } = await api<{ id: number | null }>('/api/faces', { ids: picked, name });
+			picked = [];
+			moveName = '';
+			await loadTags();
+			if (person != null && !tagById.has(person)) {
+				// Every face moved, so the person is gone: follow the faces, or drop the tag.
+				const tags = selectedIds.flatMap((t) => (t !== person ? [t] : id != null ? [id] : []));
+				setParams({ tags: [...new Set(tags)].join(',') || null }, true);
+			} else {
+				await load();
+			}
+		} catch (e) {
+			failed = (e as Error).message;
+		} finally {
+			moving = false;
+		}
+	}
 
 	// Adopt the status count once it first arrives, so "new photos" only shows for later changes.
 	$effect(() => {
@@ -465,6 +524,51 @@
 	{/if}
 
 	<button class="btn" class:active={geo != null} type="button" onclick={() => (locationOpen = true)}>Location…</button>
+
+	<Dropdown ariaLabel="View settings" chevron={false} active={faceMode}>
+		{#snippet label()}<Settings size={16} aria-hidden="true" />{/snippet}
+		{#snippet children()}
+			<div class="view">
+				<label class="row">
+					Thumbnail size
+					<input class="size" type="range" min={TILE.min} max={TILE.max} step="10" bind:value={tileSize} />
+				</label>
+				<label class="row" class:disabled={!facePerson}>
+					<input
+						type="checkbox"
+						checked={faceMode}
+						disabled={!facePerson}
+						onchange={(e) => setParams({ view: e.currentTarget.checked ? 'faces' : null })}
+					/>
+					Face mode
+				</label>
+				<p class="muted hint">
+					{#if facePerson}
+						Show the faces recognised as {facePerson.name} instead of whole photos, to check them and move any that are someone else.
+					{:else}
+						Filter by exactly one person to show their faces instead of whole photos.
+					{/if}
+				</p>
+			</div>
+		{/snippet}
+	</Dropdown>
+
+	{#if showFaces && picked.length}
+		<form class="selection" onsubmit={(e) => (e.preventDefault(), movePicked(moveName))}>
+			<strong>{picked.length.toLocaleString()} selected</strong>
+			<input type="text" list="person-names" placeholder="Who is this?" aria-label="Person to move the selected faces to" bind:value={moveName} />
+			<button class="btn" type="submit" disabled={!moveName.trim() || moving}>Move to this person</button>
+			<button class="btn" type="button" disabled={moving} title="Take these faces away from {facePerson?.name} without naming them" onclick={() => movePicked('')}>
+				Not {facePerson?.name}
+			</button>
+			<button class="btn" type="button" onclick={() => (picked = [])}>Cancel</button>
+			<datalist id="person-names">
+				{#each allTags as t (t.id)}
+					{#if t.type === 'person' && !t.auto && t.id !== facePerson?.id}<option value={t.name}></option>{/if}
+				{/each}
+			</datalist>
+		</form>
+	{/if}
 </section>
 
 <div class="summary">
@@ -477,9 +581,6 @@
 	</span>
 	{#if stale}
 		<button class="link" type="button" onclick={refresh}>More photos indexed. Refresh</button>
-	{/if}
-	{#if photos.length}
-		<input class="size" type="range" min={TILE.min} max={TILE.max} step="10" aria-label="Thumbnail size" title="Thumbnail size" bind:value={tileSize} />
 	{/if}
 </div>
 
@@ -496,8 +597,26 @@
 		{#each months as month (month.key)}
 			<section class="month">
 				<h2>{month.label}</h2>
-				<div class="grid">
+				<div class="grid" class:picking={picked.length > 0}>
 					{#each month.photos as photo, j (photo.id)}
+						{#if showFaces}
+							{#each photo.faces ?? [] as face (face)}
+								<div class="tile face" class:picked={picked.includes(face)} aria-current={openIndex === month.start + j ? 'true' : undefined}>
+									<button type="button" class="open" title={formatDate(photo.taken_at)} onclick={(e) => onFaceClick(e, face, month.start + j)}>
+										<img src="/api/faces/{face}" alt="Face from {formatDate(photo.taken_at)}" loading="lazy" />
+									</button>
+									<button
+										type="button"
+										class="check"
+										aria-label="Select this face"
+										aria-pressed={picked.includes(face)}
+										onclick={(e) => togglePick(face, e.shiftKey)}
+									>
+										<Check size={14} strokeWidth={3} aria-hidden="true" />
+									</button>
+								</div>
+							{/each}
+						{:else}
 						<button
 							type="button"
 							class="tile"
@@ -508,6 +627,7 @@
 						>
 							<img src="/api/photos/{photo.id}/thumb" alt="Photo from {formatDate(photo.taken_at)}" loading="lazy" />
 						</button>
+						{/if}
 					{/each}
 					<span class="filler"></span>
 				</div>
@@ -683,7 +803,14 @@
 	.colors button:hover { transform: scale(1.15); }
 	.colors button[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent); }
 	.summary { display: flex; gap: 16px; align-items: center; min-height: 20px; margin: 4px 0 8px; color: var(--muted); font-variant-numeric: tabular-nums; }
-	.size { width: 120px; margin: 0 0 0 auto; accent-color: var(--accent); cursor: pointer; }
+	.view { display: grid; gap: 10px; width: 240px; padding: 8px; }
+	.view .row { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+	.view .row.disabled { color: var(--muted); }
+	.view input[type='checkbox'] { margin: 0; accent-color: var(--accent); }
+	.view .hint { margin: -4px 0 0; font-size: 12px; }
+	.size { flex: 1; min-width: 0; margin: 0; accent-color: var(--accent); cursor: pointer; }
+	.selection { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+	.selection input { width: 200px; }
 	.link { border: 0; background: none; color: var(--accent); cursor: pointer; padding: 0; }
 	.error { color: var(--danger); }
 	/* One row: chips that don't fit wrap onto a second line, which the fixed height clips.
@@ -724,6 +851,28 @@
 	.tile:hover, .tile:focus-visible, .tile[aria-current] { opacity: 1; }
 	.tile[aria-current] { outline: 2px solid var(--accent); outline-offset: 2px; }
 	.tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+	/* Face mode: square crops, each with a tick to select it. */
+	.tile.face { position: relative; flex: none; width: var(--tile-h, 170px); cursor: default; }
+	.face .open { display: block; width: 100%; height: 100%; padding: 0; border: 0; background: none; cursor: pointer; }
+	.face .check {
+		position: absolute;
+		top: 6px;
+		left: 6px;
+		display: grid;
+		place-items: center;
+		width: 22px;
+		height: 22px;
+		padding: 0;
+		border: 1.5px solid #fff;
+		border-radius: 50%;
+		background: rgb(0 0 0 / 0.35);
+		color: transparent;
+		cursor: pointer;
+		opacity: 0;
+	}
+	.face:hover .check, .face .check:focus-visible, .picking .check, .face.picked .check { opacity: 1; }
+	.face .check[aria-pressed='true'] { background: var(--accent); color: #fff; }
+	.tile.face.picked { opacity: 1; outline: 3px solid var(--accent); outline-offset: -3px; }
 	.filler { flex-grow: 100000; }
 	.more, .empty { text-align: center; color: var(--muted); padding: 40px 0; }
 	.empty a { color: var(--accent); }
