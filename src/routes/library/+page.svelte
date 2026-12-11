@@ -12,8 +12,44 @@
 	let confirming = $state<number | null>(null);
 	let s = $derived(indexing.status);
 
+	type Dropbox = { folder: string | null; appKey: string; connected: boolean };
+	let dropbox = $state<Dropbox | null>(null);
+	let appKey = $state('');
+	let approveUrl = $state<string | null>(null);
+	let code = $state('');
+	let dropboxFailed = $state<string | null>(null);
+
 	async function load() {
 		({ roots, dataDir } = await api<{ roots: Root[]; dataDir: string }>('/api/roots'));
+		dropbox = await api<Dropbox>('/api/dropbox');
+		if (!appKey) appKey = dropbox.appKey;
+	}
+
+	async function startDropbox(e: SubmitEvent) {
+		e.preventDefault();
+		dropboxFailed = null;
+		try {
+			approveUrl = (await api<{ url: string }>('/api/dropbox', { appKey })).url;
+			window.open(approveUrl, '_blank', 'noopener');
+		} catch (err) {
+			dropboxFailed = (err as Error).message;
+		}
+	}
+
+	async function finishDropbox(e: SubmitEvent) {
+		e.preventDefault();
+		dropboxFailed = null;
+		try {
+			dropbox = await api<Dropbox>('/api/dropbox', { code });
+			approveUrl = null;
+			code = '';
+		} catch (err) {
+			dropboxFailed = (err as Error).message;
+		}
+	}
+
+	async function disconnectDropbox() {
+		dropbox = await api<Dropbox>('/api/dropbox', undefined, 'DELETE');
 	}
 	onMount(() => {
 		void load();
@@ -84,6 +120,45 @@
 	{#if failed}<p class="error">{failed}</p>{/if}
 </section>
 
+{#if dropbox?.folder}
+	<section>
+		<h2>Dropbox</h2>
+		{#if dropbox.connected}
+			<p class="muted">
+				Connected. Online-only photos in <code>{dropbox.folder}</code> are fetched from Dropbox one at a time,
+				analysed and discarded, after the photos that are on this Mac. The files in the folder stay online-only.
+			</p>
+			<button class="btn" type="button" onclick={disconnectDropbox}>Disconnect</button>
+		{:else}
+			<p class="muted">
+				Connect Dropbox to index online-only photos in <code>{dropbox.folder}</code> without downloading them
+				into the folder: each original is fetched to Everyphoto's own folder, analysed and discarded. Everyphoto
+				asks to read files only.
+			</p>
+			<p class="muted small note">
+				This needs an app key of your own. At <code>dropbox.com/developers/apps</code>, create an app with scoped
+				access to your full Dropbox, tick <code>files.content.read</code> under Permissions and submit, then
+				paste the app key from Settings here.
+			</p>
+			<form onsubmit={startDropbox}>
+				<input type="text" placeholder="App key" aria-label="Dropbox app key" bind:value={appKey} />
+				<button class="btn primary" type="submit" disabled={!appKey.trim()}>Connect…</button>
+			</form>
+			{#if approveUrl}
+				<p class="muted small note">
+					Approve the app on the <a href={approveUrl} target="_blank" rel="noopener">Dropbox page</a> that
+					opened, then paste the code it shows.
+				</p>
+				<form onsubmit={finishDropbox}>
+					<input type="text" placeholder="Code from Dropbox" aria-label="Code from Dropbox" bind:value={code} />
+					<button class="btn primary" type="submit" disabled={!code.trim()}>Finish</button>
+				</form>
+			{/if}
+		{/if}
+		{#if dropboxFailed}<p class="error">{dropboxFailed}</p>{/if}
+	</section>
+{/if}
+
 {#if s}
 	<section>
 		<h2>Indexing</h2>
@@ -108,7 +183,7 @@
 		<p class="muted small">
 			{#if s.paused}
 				Paused.
-			{:else if s.counts.pending > 0}
+			{:else if s.counts.pending > 0 || (dropbox?.connected && s.counts.offline > 0 && s.current)}
 				Working{s.current ? ` on ${s.current}` : ''}{s.perMinute ? ` · about ${s.perMinute} photos/min` : ''}
 			{:else if s.scanning}
 				Scanning folders for new files.
@@ -116,11 +191,12 @@
 				Idle. Folders are rescanned every 15 minutes.
 			{/if}
 		</p>
-		{#if s.counts.offline > 0}
+		{#if s.counts.offline > 0 && !dropbox?.connected}
 			<p class="muted small note">
 				Files that are not downloaded are cloud placeholders with no data on disk. They are analysed
 				automatically once they are downloaded (in Dropbox: right-click the folder → Make available offline).
-				After that they can be made online-only again and stay in Everyphoto.
+				After that they can be made online-only again and stay in Everyphoto.{#if dropbox?.folder} Or connect Dropbox
+					above to index them without downloading them.{/if}
 			</p>
 		{/if}
 		<div class="controls">

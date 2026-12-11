@@ -16,6 +16,7 @@ export type PhotoDetail = Photo & {
 	taken_src: string;
 	size: number;
 	online_only: number;
+	from_dropbox: boolean;
 	text: string;
 	tags: (Tag & { confidence: number })[];
 	faces: Face[];

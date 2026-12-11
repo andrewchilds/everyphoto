@@ -88,6 +88,15 @@ There is no test suite. Verify changes by running the app and exercising the API
   means a placeholder that was never analysed; an analysed photo whose file becomes a placeholder
   stays `done` and keeps its stored `size` and `mtime`, so downloading it again doesn't re-analyse
   it. Never read the source file of an `online_only` photo; use the thumbnail or cached preview.
+- With Dropbox connected (`src/lib/server/dropbox.ts`, `/api/dropbox`; OAuth with PKCE and a code the
+  user pastes, tokens in `settings`), the worker takes `offline` photos under the Dropbox folder
+  once nothing is `pending`: `analyseRemote` downloads the original to `DOWNLOAD_DIR`, analyses it
+  and deletes the download, keeping no preview. The row ends up `done` with `online_only = 1`. The
+  image endpoint fetches the original again when such a photo is opened (`viewableOriginal`) and
+  keeps it in `ORIGINAL_DIR` for a day; `pruneOriginals` runs with the rescan. One that Dropbox can't provide becomes `error`, and "Retry failed" sets it back
+  to `offline`. The app asks for `files.content.read` only; keep it read-only. To try it without an
+  account, set `EVERYPHOTO_DROPBOX_API` to a stand-in server and `EVERYPHOTO_DROPBOX_FOLDER` to a
+  folder of zero-byte files.
 - A photo the user removes keeps its row as a tombstone (`status = 'removed'`, analysis and cached
   files cleared) so rescans don't re-add the file. The scan drops the row once the file is gone.
   Anything that writes analysis results must skip removed rows. Deleting the file as well

@@ -18,8 +18,12 @@ export const DATA_DIR =
 export const THUMB_DIR = join(DATA_DIR, 'thumbs');
 export const FACE_DIR = join(DATA_DIR, 'faces');
 export const PREVIEW_DIR = join(DATA_DIR, 'previews');
+/** Originals fetched from Dropbox, each kept only while it is analysed. */
+export const DOWNLOAD_DIR = join(DATA_DIR, 'downloads');
+/** Online-only photos fetched from Dropbox to look at, kept for a day. */
+export const ORIGINAL_DIR = join(DATA_DIR, 'originals');
 
-for (const dir of [DATA_DIR, THUMB_DIR, FACE_DIR, PREVIEW_DIR]) mkdirSync(dir, { recursive: true });
+for (const dir of [DATA_DIR, THUMB_DIR, FACE_DIR, PREVIEW_DIR, DOWNLOAD_DIR, ORIGINAL_DIR]) mkdirSync(dir, { recursive: true });
 
 // Survive Vite HMR: keep one connection per process.
 const g = globalThis as unknown as { __everyphotoDb?: Database.Database };

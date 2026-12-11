@@ -2,11 +2,12 @@
 // Swift Vision helper. Everything it writes goes to the app data directory.
 
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { opendir, stat } from 'node:fs/promises';
 import { extname, join, basename } from 'node:path';
 import { createInterface } from 'node:readline';
-import { db, FACE_DIR, getSetting, PREVIEW_DIR, setSetting, tagId, THUMB_DIR } from './db';
+import { db, DOWNLOAD_DIR, FACE_DIR, getSetting, PREVIEW_DIR, setSetting, tagId, THUMB_DIR } from './db';
+import { download, DropboxError, dropboxConnected, dropboxFolder, pruneOriginals } from './dropbox';
 import { assignPerson, embed, faceModelAvailable, invalidateCentroids, toBlob } from './faces';
 import { moveToTrash } from './files';
 import { classifyLabel, LABEL_MIN_CONFIDENCE } from './labels';
@@ -22,6 +23,7 @@ const EXTENSIONS = new Set([
 const RESCAN_INTERVAL_MS = 15 * 60 * 1000;
 const JOB_TIMEOUT_MS = 120_000;
 const MIN_TEXT_CHARS = 12;
+const REMOTE_RETRY_MS = 60_000;
 
 export type Mode = 'gentle' | 'balanced' | 'fast';
 // gentle: helper runs at macOS background priority (efficiency cores, throttled I/O) with a pause
@@ -74,6 +76,8 @@ class Worker {
 	helperOutdated = false;
 	current: string | null = null;
 	lastError: string | null = null;
+	/** The last error that came from Dropbox, so that it can be cleared once Dropbox works again. */
+	private remoteError: string | null = null;
 	recent: number[] = []; // completion timestamps, for a rate estimate
 
 	get paused() {
@@ -104,9 +108,15 @@ class Worker {
 		if (this.running) return;
 		this.running = true;
 		// Photos left mid-flight by a previous run have no partial state; they simply stay pending.
+		// A download from Dropbox it left behind is of no use.
+		for (const name of readdirSync(DOWNLOAD_DIR)) rmSync(join(DOWNLOAD_DIR, name), { force: true });
 		void this.loop();
 		void this.scanAll();
-		setInterval(() => void this.scanAll(), RESCAN_INTERVAL_MS).unref();
+		pruneOriginals();
+		setInterval(() => {
+			pruneOriginals();
+			void this.scanAll();
+		}, RESCAN_INTERVAL_MS).unref();
 	}
 
 	kick() {
@@ -254,6 +264,10 @@ class Worker {
 		const printBackfill = db.prepare(
 			"SELECT id, path, online_only FROM photos WHERE status = 'done' AND print_scanned = 0 LIMIT 1"
 		);
+		// Placeholders in the Dropbox folder, which can be fetched through the API instead.
+		const nextRemote = db.prepare(
+			"SELECT id, path FROM photos WHERE status = 'offline' AND substr(path, 1, ?) = ? ORDER BY taken_at DESC LIMIT 1"
+		);
 		while (this.running) {
 			if (this.paused || !this.helperAvailable) {
 				this.stopHelper();
@@ -320,6 +334,23 @@ class Worker {
 				continue;
 			}
 			const photo = next.get() as PhotoRow | undefined;
+			// Files on disk first; then, with Dropbox connected, the ones that aren't.
+			const folder = !photo && dropboxConnected() ? dropboxFolder() : null;
+			const remote = folder ? (nextRemote.get(folder.length + 1, folder + '/') as PhotoRow | undefined) : undefined;
+			if (remote) {
+				this.current = remote.path;
+				const wait = await this.analyseRemote(remote);
+				if (wait) {
+					this.current = null;
+					await this.sleep(wait);
+					continue;
+				}
+				this.recent.push(Date.now());
+				if (this.recent.length > 30) this.recent.shift();
+				const delay = MODE_DELAY_MS[this.mode] ?? 0;
+				if (delay) await new Promise((r) => setTimeout(r, delay));
+				continue;
+			}
 			if (!photo) {
 				this.current = null;
 				this.stopHelper(); // free the helper's memory while idle
@@ -340,6 +371,40 @@ class Worker {
 			const delay = MODE_DELAY_MS[this.mode] ?? 0;
 			if (delay) await new Promise((r) => setTimeout(r, delay));
 		}
+	}
+
+	/**
+	 * Analyse an online-only photo from a copy of the original fetched through the Dropbox API. The
+	 * copy lives in the data directory and is deleted afterwards; the placeholder in the library
+	 * folder is never opened, so it stays online-only. Nothing but the thumbnail is kept to look at
+	 * (and a video's still): the image endpoint fetches the original again when the photo is opened. Returns how long to wait before the next one
+	 * when Dropbox can't be reached, and 0 otherwise.
+	 */
+	private async analyseRemote(photo: PhotoRow): Promise<number> {
+		const temp = join(DOWNLOAD_DIR, `${photo.id}${extname(photo.path).toLowerCase()}`);
+		const job = { id: photo.id, path: temp };
+		try {
+			const size = await download(photo.path, temp);
+			const result = await this.runHelper(job);
+			if (!result.ok) {
+				markError(photo.id, result.error ?? 'analysis failed');
+				return 0;
+			}
+			await this.store(job, result);
+			// The size the scan will see if the file is downloaded later, so it isn't analysed twice.
+			db.prepare("UPDATE photos SET size = ? WHERE id = ? AND online_only = 1 AND status = 'done'").run(size, photo.id);
+			if (this.lastError === this.remoteError) this.lastError = null;
+		} catch (e) {
+			if (e instanceof DropboxError && !e.permanent) {
+				this.lastError = this.remoteError = e.message;
+				return e.retryAfterMs ?? REMOTE_RETRY_MS;
+			}
+			markError(photo.id, (e as Error).message);
+			if (!(e instanceof DropboxError)) this.stopHelper();
+		} finally {
+			rmSync(temp, { force: true });
+		}
+		return 0;
 	}
 
 	private ensureHelper(): ChildProcessWithoutNullStreams {
@@ -616,7 +681,10 @@ export function restoreRemoved() {
 }
 
 export function retryErrors() {
-	db.prepare("UPDATE photos SET status = 'pending', error = NULL WHERE status = 'error'").run();
+	// A placeholder which could not be fetched from Dropbox goes back to waiting for that.
+	db.prepare(
+		"UPDATE photos SET status = CASE WHEN online_only THEN 'offline' ELSE 'pending' END, error = NULL WHERE status = 'error'"
+	).run();
 	worker.kick();
 }
 

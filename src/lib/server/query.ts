@@ -1,6 +1,7 @@
 import { db } from './db';
 import { STARRED } from '../collections';
-import { VIDEO_EXTENSIONS } from '../video';
+import { dropboxConnected, inDropbox } from './dropbox';
+import { isVideo, VIDEO_EXTENSIONS } from '../video';
 
 export type PhotoFilter = {
 	tags: number[];
@@ -275,7 +276,9 @@ export function photoDetail(id: number) {
 			 WHERE cp.photo_id = ? ORDER BY c.name`
 		)
 		.all(id);
-	return { ...photo, tags, faces, text: text ?? '', collections };
+	// Online-only, and shown by fetching the original from Dropbox.
+	const from_dropbox = !!photo.online_only && !isVideo(photo.path) && dropboxConnected() && inDropbox(photo.path);
+	return { ...photo, from_dropbox, tags, faces, text: text ?? '', collections };
 }
 
 export function listPeople() {

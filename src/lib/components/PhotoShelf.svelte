@@ -179,7 +179,8 @@
 			<p class="path">{detail.path}</p>
 			<p class="muted meta">
 				{#if photo.video}Video, showing a still · {/if}{detail.width} × {detail.height}{#if detail.size} · {size(detail.size)}{/if}
-				{#if detail.online_only}· <span title="The file is not on this Mac, so this is the copy Everyphoto kept. Download it in Dropbox to see the original.">online-only, showing a cached copy</span>{/if}
+				{#if detail.from_dropbox}· <span title="The file is not on this Mac, so the original is fetched from Dropbox and kept for a day.">online-only, from Dropbox</span>
+				{:else if detail.online_only}· <span title="The file is not on this Mac, so this is the copy Everyphoto kept. Download it in Dropbox to see the original.">online-only, showing a cached copy</span>{/if}
 				{#if detail.taken_src !== 'exif'}· date from {detail.taken_src === 'name' ? 'filename' : 'file modified time'}{/if}
 			</p>
 			<div class="actions">

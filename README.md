@@ -101,8 +101,15 @@ Set on the Library page, alongside pause and resume.
   downloaded and analysed once they are. A photo made online-only after it was analysed stays
   in the index with its tags, people and thumbnail; only the full-size image is unavailable
   until the file is downloaded again. Folders are rescanned every 15 minutes.
-- Map tiles load from OpenStreetMap. This is the only network traffic; photos and metadata stay
-  on the machine.
+- With Dropbox connected on the Library page, online-only photos in the Dropbox folder are
+  indexed without being downloaded into it: each original is fetched through the Dropbox API to
+  the data directory, analysed and deleted. Opening such a photo fetches the original again,
+  and that copy is kept for a day. This needs
+  an app key of your own (dropbox.com/developers/apps, scoped access, full Dropbox, with the
+  `files.content.read` permission). The API cannot make files online-only; that is done in
+  Finder.
+- Map tiles load from OpenStreetMap. Apart from downloads from Dropbox, if you connect it, this
+  is the only network traffic; photos and metadata stay on the machine.
 - The face model is InsightFace `buffalo_l` (`w600k_r50.onnx`), licensed for non-commercial use.
 - Videos (`.mov`, `.mp4`, `.m4v`) are listed as a still from one second in, with their date
   and location. They are not tagged or searched for faces and text, and don't play in the app.
