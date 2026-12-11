@@ -19,7 +19,7 @@ export const GET: RequestHandler = async ({ params }) => {
 	const preview = join(PREVIEW_DIR, `${id}.jpg`);
 	// Online-only: the file is an empty placeholder, so serve the best cached copy. Not cached by
 	// the browser, so the original shows again as soon as the file is downloaded.
-	// A video: the first frame, which the helper stored as the preview when it was indexed.
+	// A video: the still which the helper stored as the preview when it was indexed.
 	if (row.online_only || isVideo(row.path)) {
 		return serveFile(existsSync(preview) ? preview : join(THUMB_DIR, `${id}.jpg`), 'image/jpeg', 'no-cache');
 	}

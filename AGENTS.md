@@ -94,7 +94,7 @@ There is no test suite. Verify changes by running the app and exercising the API
   (`trashPhoto`) drops the row outright.
 - Videos (`VIDEO_EXTENSIONS` in `src/lib/video.ts`) are rows in `photos` like any other, told
   apart by extension (`isVideo`, and `IS_VIDEO` in `query.ts` for SQL). A job with `video: true`
-  has the helper write the first frame as the thumbnail and as the preview in `PREVIEW_DIR`, and
+  has the helper write the frame one second in as the thumbnail and as the preview in `PREVIEW_DIR`, and
   return only size, date and position: no tags, faces, text, colours or feature print. The image
   endpoint serves that preview, since nothing but the helper can read a frame.
 - The helper speaks JSON lines over stdin/stdout, one job at a time. After editing

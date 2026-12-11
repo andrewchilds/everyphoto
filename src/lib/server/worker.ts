@@ -404,7 +404,7 @@ class Worker {
 					only
 						? { id: photo.id, path: photo.path, [only]: true }
 						: isVideo(photo.path)
-							? // A video: its first frame as the thumbnail and the preview, and nothing analysed.
+							? // A video: one frame as the thumbnail and the preview, and nothing analysed.
 								{ id: photo.id, path: photo.path, video: true, thumb: join(THUMB_DIR, `${photo.id}.jpg`), preview: join(PREVIEW_DIR, `${photo.id}.jpg`) }
 							: { id: photo.id, path: photo.path, thumb: join(THUMB_DIR, `${photo.id}.jpg`), faceDir: FACE_DIR }
 				) + '\n'

@@ -86,7 +86,7 @@ export type PhotoSummary = {
 	width: number | null;
 	height: number | null;
 	starred: number; // 1 when it is in the Starred collection
-	video: number; // 1 when it is a video, shown as its first frame
+	video: number; // 1 when it is a video, shown as a still from it
 	faces?: number[]; // face mode: ids of the filtered person's faces in this photo
 };
 

@@ -9,7 +9,7 @@
 //
 //         "print": "<base64 float32 feature print>",
 //
-// A job with "video": true is a video: its first frame is written to "thumb" and, larger, to
+// A job with "video": true is a video: the frame one second in is written to "thumb" and, larger, to
 // "preview", and only width, height, takenAt, lat and lon are returned.
 //
 // A job with "metaOnly": true returns only width, height, lat and lon. A job with
@@ -263,16 +263,20 @@ func blocking<T>(_ operation: @escaping () async throws -> T) throws -> T {
     return try box.result!.get()
 }
 
-/// A video's first frame as its thumbnail and preview, with the size, date and position from
+/// A frame of a video as its thumbnail and preview, with the size, date and position from
 /// its metadata. Nothing is analysed.
 func analyseVideo(path: String, job: [String: Any]) async throws -> [String: Any] {
     let asset = AVURLAsset(url: URL(fileURLWithPath: path))
     let generator = AVAssetImageGenerator(asset: asset)
     generator.appliesPreferredTrackTransform = true
     generator.maximumSize = CGSize(width: workingMaxPixel, height: workingMaxPixel)
-    guard let image = try? await generator.image(at: .zero).image else {
-        throw Failure(message: "cannot read a frame from the video")
-    }
+    // One second in, as the first frame is often black or blurred. Exactly there: left to pick a
+    // keyframe nearby, the generator can go back to the first frame. A shorter video gives its first.
+    generator.requestedTimeToleranceBefore = .zero
+    generator.requestedTimeToleranceAfter = .zero
+    var frame = try? await generator.image(at: CMTime(seconds: 1, preferredTimescale: 600)).image
+    if frame == nil { frame = try? await generator.image(at: .zero).image }
+    guard let image = frame else { throw Failure(message: "cannot read a frame from the video") }
     if let thumbPath = job["thumb"] as? String, let thumb = scaled(image, maxPixel: thumbMaxPixel) {
         writeJPEG(thumb, to: thumbPath, quality: 0.7)
     }

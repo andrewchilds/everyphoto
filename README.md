@@ -104,7 +104,7 @@ Set on the Library page, alongside pause and resume.
 - Map tiles load from OpenStreetMap. This is the only network traffic; photos and metadata stay
   on the machine.
 - The face model is InsightFace `buffalo_l` (`w600k_r50.onnx`), licensed for non-commercial use.
-- Videos (`.mov`, `.mp4`, `.m4v`) are listed as a still of their first frame, with their date
+- Videos (`.mov`, `.mp4`, `.m4v`) are listed as a still from one second in, with their date
   and location. They are not tagged or searched for faces and text, and don't play in the app.
 
 ## License

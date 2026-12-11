@@ -1403,7 +1403,7 @@
 	.tile .star[aria-pressed='true'] { color: #ffcc33; }
 	.tile .star[aria-pressed='true'] :global(svg) { fill: currentColor; }
 	.tile.picked { opacity: 1; outline: 3px solid var(--accent); outline-offset: -3px; }
-	/* Marks a video, whose tile is its first frame. */
+	/* Marks a video, whose tile is a still from it. */
 	.tile .video {
 		position: absolute;
 		left: 6px;
