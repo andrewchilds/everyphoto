@@ -37,6 +37,8 @@ pnpm start      # builds and serves on http://127.0.0.1:41733
   Create, rename and delete them on the Collections page. The star in the photo panel puts a
   photo in the built-in Starred collection. Find similar, on a collection, lists the photos outside
   it that look most like the ones in it, closest first, to pick from and add.
+- **Dropbox**: index online-only photos without downloading them into the Dropbox folder. See
+  [Dropbox](#dropbox).
 
 ## Demo
 
@@ -76,6 +78,7 @@ https://github.com/user-attachments/assets/15bca7d3-597d-4ded-8a87-a3ae34615b11
 | --- | --- | --- |
 | Scanner and queue | `src/lib/server/worker.ts` | Walks folders, queues photos, runs one at a time |
 | Vision helper | `helper/main.swift` | Apple Vision classification, OCR, face detection; dominant colors; EXIF date and GPS; thumbnails |
+| Dropbox | `src/lib/server/dropbox.ts` | Sign-in, and downloads of online-only originals |
 | People | `src/lib/server/faces.ts` | ArcFace embeddings (ONNX Runtime) and clustering |
 | Queries | `src/lib/server/query.ts` | Filtering, facets, map clusters |
 | UI | `src/routes`, `src/lib/components` | SvelteKit pages |
@@ -95,19 +98,38 @@ Set on the Library page, alongside pause and resume.
 | Balanced | Normal priority, short pause between photos | |
 | Fast | No pause | 350 photos/min |
 
+## Dropbox
+
+Online-only files in a Dropbox folder are empty placeholders, which can't be analysed. With
+Dropbox connected, Everyphoto fetches each one's original through the Dropbox API into its own
+data directory, analyses it and deletes the copy. The files in the Dropbox folder are not opened,
+so they stay online-only, and only a thumbnail is kept on disk.
+
+To connect:
+
+1. At <https://www.dropbox.com/developers/apps>, create an app with scoped access to your full
+   Dropbox.
+2. Under Permissions, tick `files.content.read` and submit. Everyphoto asks for nothing else.
+3. On the Library page, paste the app key into the Dropbox section and choose Connect.
+4. Approve the app on the Dropbox page that opens, and paste the code it shows back into
+   Everyphoto.
+
+After that:
+
+- Photos on disk are analysed first, then the online-only ones, newest first. Pause and the speed
+  setting apply to both. The whole online-only library is downloaded once, a file at a time.
+- Opening an online-only photo fetches its original from Dropbox again. That copy is kept for a
+  day, so opening it again is quick, and then deleted.
+- The Dropbox API cannot make files online-only. Photos already downloaded stay that way until
+  you make them online-only in Finder; they stay in Everyphoto when you do.
+- The Dropbox section appears when the Dropbox desktop app is installed. Disconnect there to stop.
+
 ## Notes
 
 - Zero-byte files (cloud placeholders such as Dropbox online-only files) are listed as not
-  downloaded and analysed once they are. A photo made online-only after it was analysed stays
+  downloaded and analysed once they are, or straight away with [Dropbox](#dropbox) connected. A photo made online-only after it was analysed stays
   in the index with its tags, people and thumbnail; only the full-size image is unavailable
   until the file is downloaded again. Folders are rescanned every 15 minutes.
-- With Dropbox connected on the Library page, online-only photos in the Dropbox folder are
-  indexed without being downloaded into it: each original is fetched through the Dropbox API to
-  the data directory, analysed and deleted. Opening such a photo fetches the original again,
-  and that copy is kept for a day. This needs
-  an app key of your own (dropbox.com/developers/apps, scoped access, full Dropbox, with the
-  `files.content.read` permission). The API cannot make files online-only; that is done in
-  Finder.
 - Map tiles load from OpenStreetMap. Apart from downloads from Dropbox, if you connect it, this
   is the only network traffic; photos and metadata stay on the machine.
 - The face model is InsightFace `buffalo_l` (`w600k_r50.onnx`), licensed for non-commercial use.
