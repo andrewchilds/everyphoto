@@ -109,7 +109,8 @@ export async function similarToCollection(collection: number, limit: number): Pr
 
 	const summary = db.prepare(
 		`SELECT p.id, p.taken_at, p.width, p.height,
-		        EXISTS (SELECT 1 FROM collection_photos s WHERE s.photo_id = p.id AND s.collection_id = ?) starred
+		        EXISTS (SELECT 1 FROM collection_photos s WHERE s.photo_id = p.id AND s.collection_id = ?) starred,
+		        0 video -- videos have no feature print
 		 FROM photos p WHERE p.id = ? AND p.status = 'done'`
 	);
 	for (const { id, score } of scored.slice(0, limit)) {

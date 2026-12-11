@@ -29,7 +29,7 @@ There is no test suite. Verify changes by running the app and exercising the API
   (`--strictPort` so a taken port fails instead of moving to the next one; `--bypass-lock` because
   Vite refuses a second dev server for the same project; set `EVERYPHOTO_HELPER` to try a helper
   build without replacing `bin/everyphoto-vision`.) Port 41733 is the user's instance and 5199 is the
-  demo server in `~/Projects/photomap-demo`; both run this repo's dev code, so edits hot-reload
+  demo server in `~/Projects/everyphoto-demo`; both run this repo's dev code, so edits hot-reload
   into them.
 - **Do not run `vite build` while a `pnpm start` instance is running.** adapter-node always writes
   to `build/`, which replaces files under the live server.
@@ -92,6 +92,11 @@ There is no test suite. Verify changes by running the app and exercising the API
   files cleared) so rescans don't re-add the file. The scan drops the row once the file is gone.
   Anything that writes analysis results must skip removed rows. Deleting the file as well
   (`trashPhoto`) drops the row outright.
+- Videos (`VIDEO_EXTENSIONS` in `src/lib/video.ts`) are rows in `photos` like any other, told
+  apart by extension (`isVideo`, and `IS_VIDEO` in `query.ts` for SQL). A job with `video: true`
+  has the helper write the first frame as the thumbnail and as the preview in `PREVIEW_DIR`, and
+  return only size, date and position: no tags, faces, text, colours or feature print. The image
+  endpoint serves that preview, since nothing but the helper can read a frame.
 - The helper speaks JSON lines over stdin/stdout, one job at a time. After editing
   `helper/main.swift`, run `pnpm build:helper` and restart the server.
 - Vision label to tag-type mapping is in `src/lib/server/labels.ts`.

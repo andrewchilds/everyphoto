@@ -3,6 +3,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import Check from '@lucide/svelte/icons/check';
+	import Play from '@lucide/svelte/icons/play';
 	import Star from '@lucide/svelte/icons/star';
 	import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
 	import { api, parseGeo, rangeDates, formatDate, TAG_TYPES, type Geo, type Photo, type Tag } from '#lib/client.ts';
@@ -1083,9 +1084,12 @@
 											onclick={(e) => onPhotoClick(e, photo, cell.index)}
 										>
 											{#if photo}
-												<img src="/api/photos/{photo.id}/thumb" alt="Photo from {formatDate(photo.taken_at)}" loading="lazy" />
+												<img src="/api/photos/{photo.id}/thumb" alt="{photo.video ? 'Video' : 'Photo'} from {formatDate(photo.taken_at)}" loading="lazy" />
 											{/if}
 										</button>
+										{#if photo?.video}
+											<span class="video" title="Video"><Play size={11} aria-hidden="true" /></span>
+										{/if}
 										{#if photo}
 											<button
 												type="button"
@@ -1399,6 +1403,21 @@
 	.tile .star[aria-pressed='true'] { color: #ffcc33; }
 	.tile .star[aria-pressed='true'] :global(svg) { fill: currentColor; }
 	.tile.picked { opacity: 1; outline: 3px solid var(--accent); outline-offset: -3px; }
+	/* Marks a video, whose tile is its first frame. */
+	.tile .video {
+		position: absolute;
+		left: 6px;
+		bottom: 6px;
+		display: grid;
+		place-items: center;
+		width: 20px;
+		height: 20px;
+		border-radius: 50%;
+		background: rgb(0 0 0 / 0.55);
+		color: #fff;
+		pointer-events: none;
+	}
+	.tile .video :global(svg) { fill: currentColor; }
 	/* Face mode: square crops. */
 	.tile.face { width: var(--tile-h, 170px); }
 	/* Jump targets along the right edge, beside the scrollbar; shown while the page scrolls. */

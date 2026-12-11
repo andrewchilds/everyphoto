@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { db, PREVIEW_DIR, THUMB_DIR } from '#lib/server/db.ts';
 import { browserType, serveFile } from '#lib/server/files.ts';
+import { isVideo } from '#lib/video.ts';
 import type { RequestHandler } from './$types';
 
 const run = promisify(execFile);
@@ -18,7 +19,8 @@ export const GET: RequestHandler = async ({ params }) => {
 	const preview = join(PREVIEW_DIR, `${id}.jpg`);
 	// Online-only: the file is an empty placeholder, so serve the best cached copy. Not cached by
 	// the browser, so the original shows again as soon as the file is downloaded.
-	if (row.online_only) {
+	// A video: the first frame, which the helper stored as the preview when it was indexed.
+	if (row.online_only || isVideo(row.path)) {
 		return serveFile(existsSync(preview) ? preview : join(THUMB_DIR, `${id}.jpg`), 'image/jpeg', 'no-cache');
 	}
 	const type = browserType(row.path);

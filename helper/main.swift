@@ -9,13 +9,17 @@
 //
 //         "print": "<base64 float32 feature print>",
 //
+// A job with "video": true is a video: its first frame is written to "thumb" and, larger, to
+// "preview", and only width, height, takenAt, lat and lon are returned.
+//
 // A job with "metaOnly": true returns only width, height, lat and lon. A job with
 // "colorOnly": true returns only colors, and one with "printOnly": true only print; for
 // both, the path may be an existing thumbnail.
 //
 // Source photos are only ever opened for reading. The only files written are the
-// thumbnail and face crops, at the paths the caller supplies.
+// thumbnail, the preview of a video and face crops, at the paths the caller supplies.
 
+import AVFoundation
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -245,8 +249,83 @@ func featurePrint(_ image: CGImage) -> String? {
     return v.withUnsafeBufferPointer { Data(buffer: $0) }.base64EncodedString()
 }
 
+/// Run an async operation from the synchronous job loop and wait for it.
+final class ResultBox<T> { var result: Result<T, Error>? }
+
+func blocking<T>(_ operation: @escaping () async throws -> T) throws -> T {
+    let box = ResultBox<T>()
+    let done = DispatchSemaphore(value: 0)
+    Task.detached {
+        do { box.result = .success(try await operation()) } catch { box.result = .failure(error) }
+        done.signal()
+    }
+    done.wait()
+    return try box.result!.get()
+}
+
+/// A video's first frame as its thumbnail and preview, with the size, date and position from
+/// its metadata. Nothing is analysed.
+func analyseVideo(path: String, job: [String: Any]) async throws -> [String: Any] {
+    let asset = AVURLAsset(url: URL(fileURLWithPath: path))
+    let generator = AVAssetImageGenerator(asset: asset)
+    generator.appliesPreferredTrackTransform = true
+    generator.maximumSize = CGSize(width: workingMaxPixel, height: workingMaxPixel)
+    guard let image = try? await generator.image(at: .zero).image else {
+        throw Failure(message: "cannot read a frame from the video")
+    }
+    if let thumbPath = job["thumb"] as? String, let thumb = scaled(image, maxPixel: thumbMaxPixel) {
+        writeJPEG(thumb, to: thumbPath, quality: 0.7)
+    }
+    if let previewPath = job["preview"] as? String { writeJPEG(image, to: previewPath, quality: 0.85) }
+
+    // The frame may have been scaled down; the track has the real size, before rotation.
+    var width = image.width, height = image.height
+    if let track = try? await asset.loadTracks(withMediaType: .video).first,
+       let (natural, transform) = try? await track.load(.naturalSize, .preferredTransform) {
+        let size = natural.applying(transform)
+        if size.width != 0, size.height != 0 {
+            width = Int(abs(size.width).rounded()); height = Int(abs(size.height).rounded())
+        }
+    }
+    var out: [String: Any] = ["ok": true, "width": width, "height": height]
+
+    let metadata = ((try? await asset.load(.metadata)) ?? []) + ((try? await asset.load(.commonMetadata)) ?? [])
+    func first(_ ids: [AVMetadataIdentifier]) -> AVMetadataItem? {
+        for id in ids {
+            if let item = AVMetadataItem.metadataItems(from: metadata, filteredByIdentifier: id).first { return item }
+        }
+        return nil
+    }
+    // Cameras write the local time with its offset, "2024-05-01T10:20:30+0200": keep the wall
+    // clock. Otherwise there is only a UTC timestamp, shown in this Mac's time zone.
+    var created = first([.quickTimeMetadataCreationDate, .commonIdentifierCreationDate])
+    if created == nil { created = (try? await asset.load(.creationDate)) ?? nil }
+    if let item = created {
+        if let s = (try? await item.load(.stringValue)) ?? nil,
+           s.range(of: #"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]"#, options: .regularExpression) != nil {
+            out["takenAt"] = String(s.prefix(19))
+        } else if let date = (try? await item.load(.dateValue)) ?? nil, date.timeIntervalSince1970 > 0 {
+            let f = DateFormatter()
+            f.locale = Locale(identifier: "en_US_POSIX")
+            f.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
+            out["takenAt"] = f.string(from: date)
+        }
+    }
+    // ISO 6709: "+40.7128-074.0060+010.000/".
+    if let item = first([.quickTimeMetadataLocationISO6709, .quickTimeUserDataLocationISO6709, .commonIdentifierLocation]),
+       let s = (try? await item.load(.stringValue)) ?? nil,
+       let m = try? NSRegularExpression(pattern: #"^([+-]\d+(?:\.\d+)?)([+-]\d+(?:\.\d+)?)"#)
+           .firstMatch(in: s, range: NSRange(s.startIndex..., in: s)),
+       let lat = Double(s[Range(m.range(at: 1), in: s)!]), let lon = Double(s[Range(m.range(at: 2), in: s)!]),
+       abs(lat) <= 90, abs(lon) <= 180, !(lat == 0 && lon == 0) {
+        out["lat"] = lat; out["lon"] = lon
+    }
+    return out
+}
+
 func analyse(_ job: [String: Any]) throws -> [String: Any] {
     guard let path = job["path"] as? String else { throw Failure(message: "missing path") }
+    if job["video"] as? Bool == true { return try blocking { try await analyseVideo(path: path, job: job) } }
     let url = URL(fileURLWithPath: path) as CFURL
     guard let src = CGImageSourceCreateWithURL(url, [kCGImageSourceShouldCache: false] as CFDictionary) else {
         throw Failure(message: "cannot open image")

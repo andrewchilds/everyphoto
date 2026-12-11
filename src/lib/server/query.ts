@@ -1,5 +1,6 @@
 import { db } from './db';
 import { STARRED } from '../collections';
+import { VIDEO_EXTENSIONS } from '../video';
 
 export type PhotoFilter = {
 	tags: number[];
@@ -85,8 +86,12 @@ export type PhotoSummary = {
 	width: number | null;
 	height: number | null;
 	starred: number; // 1 when it is in the Starred collection
+	video: number; // 1 when it is a video, shown as its first frame
 	faces?: number[]; // face mode: ids of the filtered person's faces in this photo
 };
+
+/** SQL for whether photo `p` is a video, going by its extension as the scan does. LIKE ignores case. */
+export const IS_VIDEO = `(${VIDEO_EXTENSIONS.map((ext) => `p.path LIKE '%${ext}'`).join(' OR ')})`;
 
 /** The person tag among `tags`, if there is exactly one. */
 export function singlePerson(tags: number[]): number | null {
@@ -109,7 +114,8 @@ export function listPhotos(filter: PhotoFilter, offset: number, limit: number): 
 	return db
 		.prepare(
 			`SELECT p.id, p.taken_at, p.width, p.height,
-			        EXISTS (SELECT 1 FROM collection_photos s WHERE s.photo_id = p.id AND s.collection_id = ?) starred
+			        EXISTS (SELECT 1 FROM collection_photos s WHERE s.photo_id = p.id AND s.collection_id = ?) starred,
+			        ${IS_VIDEO} video
 			 FROM photos p WHERE ${w.sql}
 			 ORDER BY p.taken_at DESC, p.id DESC LIMIT ? OFFSET ?`
 		)

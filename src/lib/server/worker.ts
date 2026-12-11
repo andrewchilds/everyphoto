@@ -11,11 +11,13 @@ import { assignPerson, embed, faceModelAvailable, invalidateCentroids, toBlob } 
 import { moveToTrash } from './files';
 import { classifyLabel, LABEL_MIN_CONFIDENCE } from './labels';
 import { dominantColors } from '../colors';
+import { isVideo, VIDEO_EXTENSIONS } from '../video';
 
 const HELPER = process.env.EVERYPHOTO_HELPER ?? join(process.cwd(), 'bin', 'everyphoto-vision');
 const EXTENSIONS = new Set([
 	'.jpg', '.jpeg', '.png', '.heic', '.heif', '.webp', '.gif', '.tif', '.tiff', '.bmp',
-	'.dng', '.cr2', '.cr3', '.nef', '.arw', '.raf', '.orf', '.rw2'
+	'.dng', '.cr2', '.cr3', '.nef', '.arw', '.raf', '.orf', '.rw2',
+	...VIDEO_EXTENSIONS
 ]);
 const RESCAN_INTERVAL_MS = 15 * 60 * 1000;
 const JOB_TIMEOUT_MS = 120_000;
@@ -401,7 +403,10 @@ class Worker {
 					// A partial job reads one file and writes nothing, so it gets no paths to write to.
 					only
 						? { id: photo.id, path: photo.path, [only]: true }
-						: { id: photo.id, path: photo.path, thumb: join(THUMB_DIR, `${photo.id}.jpg`), faceDir: FACE_DIR }
+						: isVideo(photo.path)
+							? // A video: its first frame as the thumbnail and the preview, and nothing analysed.
+								{ id: photo.id, path: photo.path, video: true, thumb: join(THUMB_DIR, `${photo.id}.jpg`), preview: join(PREVIEW_DIR, `${photo.id}.jpg`) }
+							: { id: photo.id, path: photo.path, thumb: join(THUMB_DIR, `${photo.id}.jpg`), faceDir: FACE_DIR }
 				) + '\n'
 			);
 		});
@@ -420,6 +425,7 @@ class Worker {
 				// Removed by the user while it was being analysed: drop what the helper just wrote.
 				for (const f of r.faces ?? []) rmSync(join(FACE_DIR, `${photo.id}_${f.index}.jpg`), { force: true });
 				rmSync(join(THUMB_DIR, `${photo.id}.jpg`), { force: true });
+				rmSync(join(PREVIEW_DIR, `${photo.id}.jpg`), { force: true });
 				return;
 			}
 			clearAnalysis(photo.id, false);
@@ -454,9 +460,10 @@ class Worker {
 				db.prepare("UPDATE photos SET taken_at = ?, taken_src = 'exif' WHERE id = ?").run(r.takenAt, photo.id);
 			}
 			db.prepare(
-				"UPDATE photos SET status = 'done', error = NULL, width = ?, height = ?, lat = ?, lon = ?, geo_scanned = 1, color_scanned = 1, print_scanned = 0, analysed_at = datetime('now') WHERE id = ?"
-			).run(r.width ?? null, r.height ?? null, r.lat ?? null, r.lon ?? null, photo.id);
+				"UPDATE photos SET status = 'done', error = NULL, width = ?, height = ?, lat = ?, lon = ?, geo_scanned = 1, color_scanned = 1, print_scanned = ?, analysed_at = datetime('now') WHERE id = ?"
+			).run(r.width ?? null, r.height ?? null, r.lat ?? null, r.lon ?? null, isVideo(photo.path) ? 1 : 0, photo.id);
 			// Without a print (an older helper, or Vision gave none) it is left for the backfill.
+			// A video gets none, so it never shows up in Find similar.
 			if (r.print) storePrint(photo.id, r.print);
 		})();
 	}

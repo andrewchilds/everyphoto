@@ -1,5 +1,5 @@
 export type Tag = { id: number; type: string; name: string; auto: number; count: number };
-export type Photo = { id: number; taken_at: string; width: number | null; height: number | null; starred: number; faces?: number[] };
+export type Photo = { id: number; taken_at: string; width: number | null; height: number | null; starred: number; video: number; faces?: number[] };
 export type Face = { id: number; quality: number; tag_id: number | null; name: string | null; auto: number | null };
 export type Geo = { lat: number; lon: number; km: number };
 
