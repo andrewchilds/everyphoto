@@ -1,7 +1,7 @@
 # Everyphoto
 
 Local web app that indexes folders of photos, tags each one with on-device ML, and lets you browse
-by tag, date, recognised text and location. Source folders are only ever read, unless you ask
+by tag, date, recognized text and location. Source folders are only ever read, unless you ask
 for a photo's file to be deleted.
 
 Requires macOS on Apple silicon, Xcode command line tools, Node 24+ and pnpm.
@@ -44,31 +44,31 @@ Screen recordings of the app on a demo library of 362 public-domain photos from 
 
 **Library.** Adding a folder and watching it being indexed.
 
-<!-- video: 1-library.mp4 -->
+https://github.com/user-attachments/assets/69d23184-9c49-4d77-8022-cb2ce8ba84c8
 
 **Browse.** The timeline, the date list, thumbnail size and grouping, the photo panel.
 
-<!-- video: 2-browse.mp4 -->
+https://github.com/user-attachments/assets/1dd890fc-40f2-4083-ba94-02ab08a6ac91
 
 **Search.** Tag search, narrowing by shared tags, color and date filters, text search, the Tags page.
 
-<!-- video: 3-search.mp4 -->
+https://github.com/user-attachments/assets/e724afa3-dac1-4874-9121-d23fb197106d
 
 **Map.** Piles of photos on the map, and filtering to a circle drawn on it.
 
-<!-- video: 4-map.mp4 -->
+https://github.com/user-attachments/assets/72ba47ab-10bf-47be-80d1-768e0e5d0cd7
 
 **People.** Naming face groups, a person's photos, face mode, naming a single face.
 
-<!-- video: 5-people.mp4 -->
+https://github.com/user-attachments/assets/40fb30bf-0ee5-45c9-8aca-c4bb8951f3b6
 
 **Collections.** Starring, making a collection from a selection, Find similar.
 
-<!-- video: 6-collections.mp4 -->
+https://github.com/user-attachments/assets/e1591991-d918-4edc-ace9-ac9d2ac5e4d1
 
 **Select and edit.** Tagging several photos at once, removing them from the index and restoring them.
 
-<!-- video: 7-select-and-edit.mp4 -->
+https://github.com/user-attachments/assets/15bca7d3-597d-4ded-8a87-a3ae34615b11
 
 ## How it works
 
