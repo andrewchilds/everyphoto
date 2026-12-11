@@ -31,6 +31,10 @@ There is no test suite. Verify changes by running the app and exercising the API
   build without replacing `bin/everyphoto-vision`.) Port 41733 is the user's instance and 5199 is the
   demo server in `~/Projects/everyphoto-demo`; both run this repo's dev code, so edits hot-reload
   into them.
+- The README's pictures in `docs/screenshots/` are made by `node shots.mjs` in
+  `~/Projects/everyphoto-demo/scripts`, from the demo library, its saved index and cached map
+  tiles, on a server of its own on port 5198. Run it again after a change to how the Photos, Map,
+  Collections or People page looks.
 - **Do not run `vite build` while a `pnpm start` instance is running.** adapter-node always writes
   to `build/`, which replaces files under the live server.
 - **Do not `pkill` `everyphoto-vision`.** It may belong to the user's instance, and killing it marks
