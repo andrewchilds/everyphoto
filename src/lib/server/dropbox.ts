@@ -154,20 +154,22 @@ export function inDropbox(localPath: string): boolean {
 
 /**
  * Download the original of a file in the Dropbox folder to `dest`, which is outside it. The local
- * file is not opened, so a placeholder stays a placeholder. Returns the size in bytes.
+ * file is not opened, so a placeholder stays a placeholder. Returns the size in bytes. Aborting
+ * `signal` gives up on it, as an error that isn't permanent.
  */
-export async function download(localPath: string, dest: string): Promise<number> {
+export async function download(localPath: string, dest: string, signal?: AbortSignal): Promise<number> {
 	const folder = dropboxFolder();
 	if (!folder || !localPath.startsWith(folder + '/')) throw new DropboxError('Not in the Dropbox folder.', true);
 	const arg = headerJson({ path: localPath.slice(folder.length) });
 	for (let attempt = 0; ; attempt++) {
 		const token = await accessToken();
+		const timeout = AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS);
 		let res: Response;
 		try {
 			res = await fetch(`${CONTENT}/2/files/download`, {
 				method: 'POST',
 				headers: { authorization: `Bearer ${token}`, 'dropbox-api-arg': arg },
-				signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS)
+				signal: signal ? AbortSignal.any([signal, timeout]) : timeout
 			});
 		} catch {
 			throw new DropboxError('Could not reach Dropbox.');

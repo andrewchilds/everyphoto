@@ -91,7 +91,8 @@ There is no test suite. Verify changes by running the app and exercising the API
 - With Dropbox connected (`src/lib/server/dropbox.ts`, `/api/dropbox`; OAuth with PKCE and a code the
   user pastes, tokens in `settings`), the worker takes `offline` photos under the Dropbox folder
   once nothing is `pending`: `analyseRemote` downloads the original to `DOWNLOAD_DIR`, analyses it
-  and deletes the download, keeping no preview. The row ends up `done` with `online_only = 1`. The
+  and deletes the download, keeping no preview. The downloads run ahead of the helper: `fetch` keeps the next
+  `REMOTE_AHEAD` under way or waiting in `DOWNLOAD_DIR`, and logs a `[remote]` line of timings per photo. The row ends up `done` with `online_only = 1`. The
   image endpoint fetches the original again when such a photo is opened (`viewableOriginal`) and
   keeps it in `ORIGINAL_DIR` for a day; `pruneOriginals` runs with the rescan. One that Dropbox can't provide becomes `error`, and "Retry failed" sets it back
   to `offline`. The app asks for `files.content.read` only; keep it read-only. To try it without an

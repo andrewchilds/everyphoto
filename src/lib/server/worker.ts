@@ -24,6 +24,9 @@ const RESCAN_INTERVAL_MS = 15 * 60 * 1000;
 const JOB_TIMEOUT_MS = 120_000;
 const MIN_TEXT_CHARS = 12;
 const REMOTE_RETRY_MS = 60_000;
+// How many online-only photos are being fetched, or are fetched and waiting, at once: the one the
+// helper takes next and the ones after it, so that the helper doesn't wait for each download.
+const REMOTE_AHEAD = 4;
 
 export type Mode = 'gentle' | 'balanced' | 'fast';
 // gentle: helper runs at macOS background priority (efficiency cores, throttled I/O) with a pause
@@ -47,6 +50,17 @@ type HelperResult = {
 };
 
 type PhotoRow = { id: number; path: string };
+
+/** A download of an online-only photo's original, started ahead of its turn with the helper. */
+type Fetched = {
+	temp: string;
+	abort: AbortController;
+	/** Resolves to the size in bytes. */
+	size: Promise<number>;
+	done: boolean;
+	/** How long the download took, once it is done. */
+	ms: number;
+};
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
@@ -78,6 +92,9 @@ class Worker {
 	lastError: string | null = null;
 	/** The last error that came from Dropbox, so that it can be cleared once Dropbox works again. */
 	private remoteError: string | null = null;
+	/** Downloads from Dropbox under way or waiting for the helper, by photo id. */
+	private fetched = new Map<number, Fetched>();
+	private fetchCount = 0;
 	recent: number[] = []; // completion timestamps, for a rate estimate
 
 	get paused() {
@@ -127,6 +144,7 @@ class Worker {
 	stop() {
 		this.running = false;
 		this.stopHelper();
+		this.dropFetched(() => false);
 		this.kick();
 	}
 
@@ -266,7 +284,7 @@ class Worker {
 		);
 		// Placeholders in the Dropbox folder, which can be fetched through the API instead.
 		const nextRemote = db.prepare(
-			"SELECT id, path FROM photos WHERE status = 'offline' AND substr(path, 1, ?) = ? ORDER BY taken_at DESC LIMIT 1"
+			"SELECT id, path FROM photos WHERE status = 'offline' AND substr(path, 1, ?) = ? ORDER BY taken_at DESC, id LIMIT ?"
 		);
 		while (this.running) {
 			if (this.paused || !this.helperAvailable) {
@@ -336,7 +354,13 @@ class Worker {
 			const photo = next.get() as PhotoRow | undefined;
 			// Files on disk first; then, with Dropbox connected, the ones that aren't.
 			const folder = !photo && dropboxConnected() ? dropboxFolder() : null;
-			const remote = folder ? (nextRemote.get(folder.length + 1, folder + '/') as PhotoRow | undefined) : undefined;
+			const ahead = folder ? (nextRemote.all(folder.length + 1, folder + '/', REMOTE_AHEAD) as PhotoRow[]) : [];
+			// Start on the ones after it too, and give up on any that are no longer next: removed
+			// meanwhile, or put off by files that turned up on disk.
+			const wanted = new Set(ahead.map((p) => p.id));
+			this.dropFetched((id) => wanted.has(id));
+			for (const p of ahead) this.fetch(p);
+			const remote = ahead[0];
 			if (remote) {
 				this.current = remote.path;
 				const wait = await this.analyseRemote(remote);
@@ -373,6 +397,40 @@ class Worker {
 		}
 	}
 
+	/** The download of an online-only photo's original into the data directory, started if it hasn't been. */
+	private fetch(photo: PhotoRow): Fetched {
+		const had = this.fetched.get(photo.id);
+		if (had) return had;
+		// A name of its own, so that deleting a download that was given up on can't take a later one.
+		const temp = join(DOWNLOAD_DIR, `${photo.id}-${++this.fetchCount}${extname(photo.path).toLowerCase()}`);
+		const abort = new AbortController();
+		const started = Date.now();
+		const entry: Fetched = {
+			temp,
+			abort,
+			done: false,
+			ms: 0,
+			size: download(photo.path, temp, abort.signal).then((size) => {
+				entry.done = true;
+				entry.ms = Date.now() - started;
+				return size;
+			})
+		};
+		entry.size.catch(() => {}); // dealt with when its turn comes
+		this.fetched.set(photo.id, entry);
+		return entry;
+	}
+
+	/** Give up on the downloads `keep` doesn't want, and delete what they wrote. */
+	private dropFetched(keep: (id: number, entry: Fetched) => boolean) {
+		for (const [id, entry] of this.fetched) {
+			if (keep(id, entry)) continue;
+			this.fetched.delete(id);
+			entry.abort.abort();
+			void entry.size.catch(() => {}).finally(() => rmSync(entry.temp, { force: true }));
+		}
+	}
+
 	/**
 	 * Analyse an online-only photo from a copy of the original fetched through the Dropbox API. The
 	 * copy lives in the data directory and is deleted afterwards; the placeholder in the library
@@ -381,11 +439,14 @@ class Worker {
 	 * when Dropbox can't be reached, and 0 otherwise.
 	 */
 	private async analyseRemote(photo: PhotoRow): Promise<number> {
-		const temp = join(DOWNLOAD_DIR, `${photo.id}${extname(photo.path).toLowerCase()}`);
-		const job = { id: photo.id, path: temp };
+		const fetched = this.fetch(photo);
+		const job = { id: photo.id, path: fetched.temp };
+		const asked = Date.now();
 		try {
-			const size = await download(photo.path, temp);
+			const size = await fetched.size;
+			const ready = Date.now();
 			const result = await this.runHelper(job);
+			const analysed = Date.now();
 			if (!result.ok) {
 				markError(photo.id, result.error ?? 'analysis failed');
 				return 0;
@@ -394,15 +455,25 @@ class Worker {
 			// The size the scan will see if the file is downloaded later, so it isn't analysed twice.
 			db.prepare("UPDATE photos SET size = ? WHERE id = ? AND online_only = 1 AND status = 'done'").run(size, photo.id);
 			if (this.lastError === this.remoteError) this.lastError = null;
+			// "waited" is how long the helper stood idle for the download: near zero when fetching
+			// ahead keeps up, and the helper is then what sets the pace.
+			console.log(
+				`[remote] ${basename(photo.path)}: download ${fetched.ms} ms, waited ${ready - asked} ms, ` +
+					`analysis ${analysed - ready} ms, store ${Date.now() - analysed} ms`
+			);
 		} catch (e) {
 			if (e instanceof DropboxError && !e.permanent) {
 				this.lastError = this.remoteError = e.message;
+				// The ones fetched ahead that failed as well, or are still under way, start again after
+				// the wait, so that each doesn't cost a wait of its own when its turn comes.
+				this.dropFetched((_, entry) => entry.done);
 				return e.retryAfterMs ?? REMOTE_RETRY_MS;
 			}
 			markError(photo.id, (e as Error).message);
 			if (!(e instanceof DropboxError)) this.stopHelper();
 		} finally {
-			rmSync(temp, { force: true });
+			this.fetched.delete(photo.id);
+			rmSync(fetched.temp, { force: true });
 		}
 		return 0;
 	}
