@@ -1,12 +1,14 @@
 <script lang="ts">
+	import Plus from '@lucide/svelte/icons/plus';
 	import Star from '@lucide/svelte/icons/star';
-	import { api, formatDate, TAG_TYPES, type Photo, type PhotoDetail } from '#lib/client.ts';
+	import { api, formatDate, TAG_TYPES, type Photo, type PhotoDetail, type Tag } from '#lib/client.ts';
 	import { STARRED, type Collection } from '#lib/collections.ts';
 	import { cubicOut } from 'svelte/easing';
 	import { fly } from 'svelte/transition';
 	import CollectionMenu from './CollectionMenu.svelte';
 	import Dropdown from './Dropdown.svelte';
 	import TagChip from './TagChip.svelte';
+	import TagMenu from './TagMenu.svelte';
 
 	let {
 		photo,
@@ -104,6 +106,23 @@
 		}
 		await load(id);
 		if (changed != null) oncollection(changed);
+	}
+
+	// Tag types with a "+" after their tags, shown even when the photo has none.
+	const ADDABLE: string[] = ['theme', 'object'];
+	const allTags = () => api<{ tags: Tag[] }>('/api/tags');
+
+	/** Give the photo a tag of this type by name, creating the tag if there isn't one. */
+	async function addTag(type: string, name: string) {
+		const id = photo.id;
+		failed = null;
+		try {
+			await api('/api/photos/tags', { ids: [id], add: `${type}:${name}` });
+		} catch (e) {
+			failed = (e as Error).message;
+		}
+		await load(id);
+		onchange();
 	}
 
 	/** Take the photo out of the index, and with `file` also move its file to the Trash. */
@@ -238,12 +257,33 @@
 
 			{#each TAG_TYPES.filter((t) => t !== 'person') as type}
 				{@const tags = detail.tags.filter((t) => t.type === type)}
-				{#if tags.length}
+				{@const addable = ADDABLE.includes(type)}
+				{#if tags.length || addable}
 					<h2>{type}</h2>
 					<div class="tags">
 						{#each tags as tag (tag.id)}
 							<TagChip {tag} href="/?tags={tag.id}" />
 						{/each}
+						{#if addable}
+							<span class="add" title="Add {type}">
+								<Dropdown ariaLabel="Add {type}" chevron={false}>
+									{#snippet label()}<Plus size={15} aria-hidden="true" />{/snippet}
+									{#snippet children(close)}
+										{#await allTags()}
+											<p class="muted wait">Loading…</p>
+										{:then res}
+											<TagMenu
+												{type}
+												tags={res.tags.filter((t) => t.type === type && !tags.some((has) => has.id === t.id))}
+												onadd={(name) => (close(), addTag(type, name))}
+											/>
+										{:catch e}
+											<p class="error wait">{e.message}</p>
+										{/await}
+									{/snippet}
+								</Dropdown>
+							</span>
+						{/if}
 					</div>
 				{/if}
 			{/each}
@@ -351,6 +391,9 @@
 	.unnamed { font-size: 12px; white-space: nowrap; color: var(--accent); text-decoration: none; }
 	.unnamed:hover { text-decoration: underline; }
 	.tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+	.add { display: inline-flex; }
+	.add :global(.trigger) { padding: 5px; }
+	.wait { margin: 0; padding: 6px 8px; white-space: nowrap; }
 	pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 12px; margin: 0; color: var(--muted); }
 	.error { color: var(--danger); }
 	@media (max-width: 800px) {
