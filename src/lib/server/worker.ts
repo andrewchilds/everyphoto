@@ -638,5 +638,5 @@ export function status() {
 	};
 }
 
-const g = globalThis as unknown as { __photomapWorker?: Worker };
-export const worker = (g.__photomapWorker ??= new Worker());
+const g = globalThis as unknown as { __everyphotoWorker?: Worker };
+export const worker = (g.__everyphotoWorker ??= new Worker());

@@ -17,7 +17,7 @@
 		"build:helper": "mkdir -p bin && swiftc -O -swift-version 5 helper/main.swift -o bin/everyphoto-vision",
 		"fetch:model": "sh scripts/fetch-model.sh",
 		"setup": "pnpm build:helper && pnpm fetch:model",
-		"start": "vite build && HOST=127.0.0.1 PORT=41733 node build"
+		"start": "vite build && HOST=127.0.0.1 PORT=41733 SHUTDOWN_TIMEOUT=2 node build"
 	},
 	"devDependencies": {
 		"@sveltejs/adapter-node": "^6.0.6",

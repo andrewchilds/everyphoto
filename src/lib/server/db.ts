@@ -22,7 +22,7 @@ export const PREVIEW_DIR = join(DATA_DIR, 'previews');
 for (const dir of [DATA_DIR, THUMB_DIR, FACE_DIR, PREVIEW_DIR]) mkdirSync(dir, { recursive: true });
 
 // Survive Vite HMR: keep one connection per process.
-const g = globalThis as unknown as { __photomapDb?: Database.Database };
+const g = globalThis as unknown as { __everyphotoDb?: Database.Database };
 
 function open(): Database.Database {
 	const legacy = join(DATA_DIR, 'photomap.db');
@@ -173,7 +173,7 @@ function open(): Database.Database {
 	return db;
 }
 
-export const db = (g.__photomapDb ??= open());
+export const db = (g.__everyphotoDb ??= open());
 
 export function getSetting(key: string, fallback: string): string {
 	const row = db.prepare('SELECT value FROM settings WHERE key = ?').get(key) as
