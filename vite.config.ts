@@ -11,7 +11,9 @@ export default defineConfig({
 					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
 			},
 
-			adapter: adapter()
+			// The app build (scripts/build-app.sh) writes elsewhere, so that it never replaces the files
+			// under a running `pnpm start`.
+			adapter: adapter({ out: process.env.EVERYPHOTO_BUILD_OUT ?? 'build' })
 		})
 	]
 });

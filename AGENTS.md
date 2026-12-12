@@ -12,6 +12,8 @@ pnpm dev            # dev server on 127.0.0.1:41733
 pnpm start          # build, then serve on 127.0.0.1:41733
 pnpm build:helper   # recompile helper/main.swift into bin/everyphoto-vision
 pnpm fetch:model    # download models/w600k_r50.onnx
+pnpm build:app      # build and sign dist/Everyphoto.app
+pnpm notarize:app   # notarize it and make the disk image; uploads to Apple, so ask first
 ```
 
 There is no test suite. Verify changes by running the app and exercising the API and pages.
@@ -35,6 +37,11 @@ There is no test suite. Verify changes by running the app and exercising the API
   `~/Projects/everyphoto-demo/scripts`, from the demo library, its saved index and cached map
   tiles, on a server of its own on port 5198. Run it again after a change to how the Photos, Map,
   Collections or People page looks.
+- **`dist/Everyphoto.app` opens the user's real data too**, and on port 41734. To try a build, give
+  it a scratch directory and stop it by the PID you started:
+  `EVERYPHOTO_DATA=/some/scratch/dir dist/Everyphoto.app/Contents/MacOS/Everyphoto`, or
+  `open -n --env EVERYPHOTO_DATA=/some/scratch/dir dist/Everyphoto.app`. `pnpm dev` defaults to
+  `~/Library/Application Support/everyphoto-dev`; `pnpm start` and the app default to the real one.
 - **Do not run `vite build` while a `pnpm start` instance is running.** adapter-node always writes
   to `build/`, which replaces files under the live server.
 - **Do not `pkill` `everyphoto-vision`.** It may belong to the user's instance, and killing it marks
@@ -111,6 +118,20 @@ There is no test suite. Verify changes by running the app and exercising the API
   has the helper write the frame one second in as the thumbnail and as the preview in `PREVIEW_DIR`, and
   return only size, date and position: no tags, faces, text, colours or feature print. The image
   endpoint serves that preview, since nothing but the helper can read a frame.
+- The macOS app is `app/main.swift`, a window with a `WKWebView`, compiled with `swiftc` like the
+  helper; there is no Xcode project. `scripts/build-app.sh` puts the bundle together: the
+  adapter-node build (written into the bundle through `EVERYPHOTO_BUILD_OUT`, never to `build/`),
+  `better-sqlite3`, `onnxruntime-node` and `onnxruntime-common` copied from `node_modules` and
+  stripped to darwin-arm64, the official Node binary of the version that runs the build, the
+  helper and the model. A new runtime dependency with a native part has to be added to that
+  script; the script ends by loading the native modules with the bundled Node. The shell starts
+  the server with `EVERYPHOTO_HELPER`, `EVERYPHOTO_FACE_MODEL`, `EVERYPHOTO_APP` and
+  `EVERYPHOTO_TOKEN` set. `hooks.server.ts` refuses requests without the token cookie when the
+  last is set, and exits when stdin closes when `EVERYPHOTO_APP` is, which is how the server goes
+  away if the app is killed. Server code must not depend on `process.cwd()` without an override
+  like those. The port stays 41734 because `localStorage` belongs to the origin. A web view shows
+  no `confirm()` or `window.open` by itself: the shell's `WKUIDelegate` methods do that, and
+  links to other sites open in the browser.
 - The helper speaks JSON lines over stdin/stdout, one job at a time. After editing
   `helper/main.swift`, run `pnpm build:helper` and restart the server.
 - Vision label to tag-type mapping is in `src/lib/server/labels.ts`.

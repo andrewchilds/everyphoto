@@ -14,7 +14,29 @@ pnpm setup      # builds the Swift Vision helper, downloads the face model (~170
 pnpm start      # builds and serves on http://127.0.0.1:41733
 ```
 
-`pnpm dev` runs the same app with hot reload. Add folders on the Library page.
+`pnpm dev` runs the same app with hot reload, on a library of its own (see [How it works](#how-it-works)).
+Add folders on the Library page.
+
+## macOS app
+
+```sh
+pnpm build:app      # dist/Everyphoto.app
+pnpm notarize:app   # notarizes it and makes dist/Everyphoto-<version>.dmg
+```
+
+`Everyphoto.app` is the same server in a window of its own, with Node, the Vision helper and the
+face model inside the bundle, so it runs on a Mac with none of the above installed (Apple silicon,
+macOS 14 or later). It uses the same data directory as `pnpm start`; run one or the other, not both.
+
+The build signs with the Developer ID Application certificate in your keychain, or the one named
+in `EVERYPHOTO_SIGN_IDENTITY`. Without one it signs ad hoc, which runs on the Mac that built it.
+Notarizing needs `notarytool` credentials stored once under the name `everyphoto-notary` (the
+command is at the top of `scripts/notarize-app.sh`).
+
+The server listens on 127.0.0.1:41734 and answers only the app's own window, which holds a token
+made at each launch. Its output goes to `~/Library/Logs/Everyphoto/server.log` (Help > Show Server
+Log). To work on the UI inside the app's window, point it at a dev server:
+`open dist/Everyphoto.app --args -devURL http://127.0.0.1:41733`.
 
 ## Features
 
@@ -70,9 +92,11 @@ The app on a demo library of 362 public-domain photos from Wikimedia Commons.
 | People | `src/lib/server/faces.ts` | ArcFace embeddings (ONNX Runtime) and clustering |
 | Queries | `src/lib/server/query.ts` | Filtering, facets, map clusters |
 | UI | `src/routes`, `src/lib/components` | SvelteKit pages |
+| macOS app | `app/main.swift`, `scripts/build-app.sh` | A window with a web view; starts and stops the server |
 
 Data lives in `~/Library/Application Support/everyphoto` (SQLite plus thumbnails and face crops).
-Set `EVERYPHOTO_DATA` to use another directory. The app used to be called Photomap: if
+`pnpm dev` uses `~/Library/Application Support/everyphoto-dev` instead, so that work on the app
+doesn't touch the real library. Set `EVERYPHOTO_DATA` to use another directory. The app used to be called Photomap: if
 `~/Library/Application Support/photomap` exists and the new directory doesn't, it keeps using the
 old one, and `PHOTOMAP_DATA` still works.
 

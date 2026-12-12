@@ -8,7 +8,7 @@
 		"#lib/*": "./src/lib/*"
 	},
 	"scripts": {
-		"dev": "vite dev --host 127.0.0.1 --port 41733 --strictPort",
+		"dev": "EVERYPHOTO_DATA=\"${EVERYPHOTO_DATA:-$HOME/Library/Application Support/everyphoto-dev}\" vite dev --host 127.0.0.1 --port 41733 --strictPort",
 		"build": "vite build",
 		"preview": "vite preview",
 		"prepare": "svelte-kit sync || echo ''",
@@ -16,6 +16,8 @@
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
 		"build:helper": "mkdir -p bin && swiftc -O -swift-version 5 helper/main.swift -o bin/everyphoto-vision",
 		"fetch:model": "sh scripts/fetch-model.sh",
+		"build:app": "sh scripts/build-app.sh",
+		"notarize:app": "sh scripts/notarize-app.sh",
 		"setup": "pnpm build:helper && pnpm fetch:model",
 		"start": "vite build && HOST=127.0.0.1 PORT=41733 SHUTDOWN_TIMEOUT=2 node build"
 	},
