@@ -61,7 +61,7 @@ There is no test suite. Verify changes by running the app and exercising the API
   `db.ts` (schema, SQL functions) or the worker loop need a server restart to take effect.
 - Schema changes: add an idempotent migration in `open()` in `db.ts` (see the `lat`/`lon`
   columns). Existing databases must keep working; backfill in the worker if needed.
-- Photo filter state lives in the URL (`tags`, `range`, `from`, `to`, `q`, `geo`, `collection`). Add new
+- Photo filter state lives in the URL (`tags`, `range`, `from`, `to`, `q`, `geo`, `collection`, `trip`). Add new
   filters to `parseFilter` and `where` in `query.ts` so photos, facets and map queries all honour
   them.
 - The Photos page is virtualised. `/api/photos/timeline` returns one character per matching photo
@@ -86,6 +86,18 @@ There is no test suite. Verify changes by running the app and exercising the API
   photo's place in it. Membership survives a photo being analysed again and is dropped when the
   photo is removed from the index. `?collection=<id>` filters the Photos page; changes go through
   `/api/photos/collections`, for one photo or a selection.
+- Trips (`src/lib/server/trips.ts`, the `trips` table) are derived from the photos that have a GPS
+  position and a date from the file. Home in a given month is the grid cell with photos in the most
+  different months of the two years around it, plus any second place there nearly as often; runs of
+  photos further than `HOME_KM` from every home are trips if they last `MIN_HOURS` or went
+  `DAY_TRIP_KM` away. A trip is the time from its first photo to its last, so `?trip=<id>` matches
+  every photo taken in it, located or not. `refreshTrips` recomputes them when `listTrips` is called and the located photos
+  have changed (a signature in `settings`; raise `VERSION` after changing the rules), and a
+  recomputed trip takes over the row of the one it overlaps, which keeps its id and the user's
+  `custom_name`. Names come from `places.ts`, a reverse geocoder over `places.tsv` (GeoNames towns
+  of 5,000 people or more, built by `scripts/build-places.mjs`, imported with `?raw` so it is part
+  of the server bundle). Nothing about trips may call a network geocoder. On the Photos page a trip
+  is suggested in the search box as a tag with a negative id and type `trip`.
 - "Find similar" on a collection (`/collections/<id>/similar`, `src/lib/server/similar.ts`) ranks
   the photos outside it by cosine similarity to the member each is most like, using Vision feature
   prints: unit-length float32 vectors in `photo_prints`, one per photo. The helper always takes a

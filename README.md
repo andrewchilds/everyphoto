@@ -59,6 +59,11 @@ Log). To work on the UI inside the app's window, point it at a dev server:
   Create, rename and delete them on the Collections page. The star in the photo panel puts a
   photo in the built-in Starred collection. Find similar, on a collection, lists the photos outside
   it that look most like the ones in it, closest first, to pick from and add.
+- **Trips**: times away from home, found from where and when photos were taken and named after
+  where they went ("Lisbon & Porto 2012", "Europe 2012"). Home is wherever the photos keep coming
+  back to, month after month, and follows you if you move. A trip holds every photo taken while
+  it lasted, with or without a position. Browse them on the Trips page, rename them there, or
+  type `trip:` in the search box.
 - **Dropbox**: index online-only photos without downloading them into the Dropbox folder. See
   [Dropbox](#dropbox).
 
@@ -91,6 +96,7 @@ The app on a demo library of 362 public-domain photos from Wikimedia Commons.
 | Dropbox | `src/lib/server/dropbox.ts` | Sign-in, and downloads of online-only originals |
 | People | `src/lib/server/faces.ts` | ArcFace embeddings (ONNX Runtime) and clustering |
 | Queries | `src/lib/server/query.ts` | Filtering, facets, map clusters |
+| Trips | `src/lib/server/trips.ts`, `places.ts` | Finds home and the trips away from it; names them from an offline list of towns |
 | UI | `src/routes`, `src/lib/components` | SvelteKit pages |
 | macOS app | `app/main.swift`, `scripts/build-app.sh` | A window with a web view; starts and stops the server |
 
@@ -144,6 +150,8 @@ After that:
   until the file is downloaded again. Folders are rescanned every 15 minutes.
 - Map tiles load from OpenStreetMap. Apart from downloads from Dropbox, if you connect it, this
   is the only network traffic; photos and metadata stay on the machine.
+- Trips are named from a list of towns, regions and countries from [GeoNames](https://www.geonames.org/),
+  licensed CC BY 4.0, which is part of the app (`src/lib/server/places.tsv`): no position is sent anywhere.
 - The face model is InsightFace `buffalo_l` (`w600k_r50.onnx`), licensed for non-commercial use.
 - Videos (`.mov`, `.mp4`, `.m4v`) are listed as a still from one second in, with their date
   and location. They are not tagged or searched for faces and text, and don't play in the app.

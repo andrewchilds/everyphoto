@@ -54,6 +54,7 @@
 	.text { --c: var(--text-tag); }
 	.place { --c: var(--accent); }
 	.collection { --c: var(--star); }
+	.trip { --c: var(--trip); }
 	.date { --c: var(--muted); }
 	.color .dot { box-shadow: 0 0 0 1px var(--line); }
 	.main {

@@ -9,6 +9,7 @@
 	import { api, parseGeo, rangeDates, formatDate, TAG_TYPES, type Geo, type Photo, type Tag } from '#lib/client.ts';
 	import { COLORS } from '#lib/colors.ts';
 	import { STARRED, type Collection } from '#lib/collections.ts';
+	import { tripDates, type Trip } from '#lib/trips.ts';
 	import CollectionMenu from '#lib/components/CollectionMenu.svelte';
 	import Dropdown from '#lib/components/Dropdown.svelte';
 	import LocationDialog from '#lib/components/LocationDialog.svelte';
@@ -17,7 +18,7 @@
 	import { indexing, refreshStatus } from '#lib/status.svelte.ts';
 	import { buildLayout, groupMonths, locate, rowAt, rowsBetween, rowTop, GAP, GROUPINGS, HEAD, type Grouping, type TimelineMonth } from '#lib/timeline.ts';
 
-	// Filter state lives in the URL: ?tags=1,2&range=12m&from=&to=&q=&geo=lat,lon,km&collection=3
+	// Filter state lives in the URL: ?tags=1,2&range=12m&from=&to=&q=&geo=lat,lon,km&collection=3&trip=4
 	// ?view=faces is face mode, which only applies while the filter has exactly one person.
 	let params = $derived(page.url.searchParams);
 	let selectedIds = $derived(
@@ -29,11 +30,13 @@
 	let q = $derived(params.get('q') ?? '');
 	let geo = $derived(parseGeo(params.get('geo')));
 	let collectionId = $derived(Number(params.get('collection')) || null);
+	let tripId = $derived(Number(params.get('trip')) || null);
 	let wantFaces = $derived(params.get('view') === 'faces');
 	let locationOpen = $state(false);
 
 	let allTags = $state<Tag[]>([]);
 	let collections = $state<Collection[]>([]);
+	let trips = $state<Trip[]>([]);
 	let years = $state<{ year: string; count: number }[]>([]);
 	// The outline of the result set: every photo's shape, by month. Photo rows are fetched in
 	// chunks of CHUNK by their position in the result set, only for the part of the grid on screen.
@@ -53,6 +56,7 @@
 	let tagById = $derived(new Map(allTags.map((t) => [t.id, t])));
 	let selected = $derived(selectedIds.map((id) => tagById.get(id)).filter((t) => t != null));
 	let collection = $derived(collections.find((c) => c.id === collectionId));
+	let trip = $derived(trips.find((t) => t.id === tripId));
 	let people = $derived(selected.filter((t) => t.type === 'person'));
 	let facePerson = $derived(people.length === 1 ? people[0] : null);
 	let faceMode = $derived(wantFaces && facePerson != null);
@@ -75,6 +79,7 @@
 		if (withGeo && geo) p.set('geo', `${geo.lat},${geo.lon},${geo.km}`);
 		if (selectedIds.length) p.set('tags', selectedIds.join(','));
 		if (collectionId) p.set('collection', String(collectionId));
+		if (tripId) p.set('trip', String(tripId));
 		const dates = rangeDates(range, from, to);
 		if (dates.from) p.set('from', dates.from);
 		if (dates.to) p.set('to', dates.to);
@@ -91,6 +96,10 @@
 
 	async function loadCollections() {
 		collections = (await api<{ collections: Collection[] }>('/api/collections')).collections;
+	}
+
+	async function loadTrips() {
+		trips = (await api<{ trips: Trip[] }>('/api/trips?covers=0')).trips;
 	}
 
 	const photoAt = (index: number): Photo | undefined => chunks[Math.floor(index / CHUNK)]?.[index % CHUNK];
@@ -167,6 +176,7 @@
 	function refresh() {
 		void loadTags();
 		void loadCollections();
+		void loadTrips();
 		void load();
 	}
 
@@ -407,6 +417,7 @@
 	// --- search box: free text and tags in one input ---
 	// Words are searched as text (debounced, kept in ?q=). Picking a suggestion turns the words it
 	// matched into a tag chip. A trailing "person:eli" is only ever a tag lookup, never text.
+	// Trips are suggested alongside the tags, as "trip:Lisbon 2012"; picking one sets ?trip=.
 	let input = $state('');
 	let pickerOpen = $state(false);
 	let highlight = $state(-1);
@@ -427,7 +438,7 @@
 		const words = input.trim().split(/\s+/).filter(Boolean);
 		const typedAt = words.findLastIndex((w) => {
 			const prefix = w.match(/^([a-z]+):/i)?.[1].toLowerCase();
-			return prefix != null && TAG_TYPES.some((t) => t.startsWith(prefix));
+			return prefix != null && [...TAG_TYPES, 'trip'].some((t) => t.startsWith(prefix));
 		});
 		if (typedAt < 0) return { words, text: words.join(' '), typed: null };
 		const [type, ...rest] = words.slice(typedAt).join(' ').toLowerCase().split(':');
@@ -438,7 +449,11 @@
 	let suggestions = $derived.by(() => {
 		const { words, text, typed } = parsed;
 		const out: { tag: Tag; rest: string; len: number; needle: string }[] = [];
-		const available = allTags.filter((t) => !selectedIds.includes(t.id));
+		// A trip stands in the list as a tag with a negative id; `pick` tells them apart by type.
+		const available = [
+			...allTags.filter((t) => !selectedIds.includes(t.id)),
+			...trips.filter((t) => t.id !== tripId).map((t): Tag => ({ id: -t.id, type: 'trip', name: t.name, auto: 0, count: t.count }))
+		];
 		if (typed) {
 			for (const tag of available) {
 				if (tag.type.startsWith(typed.type) && tag.name.toLowerCase().includes(typed.needle))
@@ -480,7 +495,8 @@
 		clearTimeout(qTimer);
 		input = s.rest;
 		syncedQ = s.rest;
-		setParams({ tags: [...selectedIds, s.tag.id].join(','), q: s.rest || null });
+		if (s.tag.type === 'trip') setParams({ trip: String(-s.tag.id), q: s.rest || null });
+		else setParams({ tags: [...selectedIds, s.tag.id].join(','), q: s.rest || null });
 		highlight = -1;
 		pickerOpen = false;
 	}
@@ -517,6 +533,7 @@
 			if (range !== 'all') setRange('all');
 			else if (geo) applyGeo(null);
 			else if (selectedIds.length) removeTag(selectedIds[selectedIds.length - 1]);
+			else if (tripId) setParams({ trip: null });
 			else if (collectionId) setParams({ collection: null });
 		}
 	}
@@ -559,7 +576,7 @@
 		setParams({ range: dates.from || dates.to ? 'custom' : null, from: dates.from || null, to: dates.to || null });
 	}
 
-	let hasFilter = $derived(selectedIds.length > 0 || range !== 'all' || q !== '' || geo != null || collectionId != null);
+	let hasFilter = $derived(selectedIds.length > 0 || range !== 'all' || q !== '' || geo != null || collectionId != null || tripId != null);
 	// Colours have their own menu, so they stay out of the facet strip.
 	let visibleFacets = $derived(
 		facets.filter((t) => t.type !== 'color' && !selectedIds.includes(t.id)).slice(0, 24)
@@ -788,6 +805,11 @@
 		{#if collectionId}
 			<TagChip tag={{ type: 'collection', name: collection?.name ?? '…' }} onremove={() => setParams({ collection: null })} />
 		{/if}
+		{#if tripId}
+			<span class="dated" title={trip ? tripDates(trip) : undefined}>
+				<TagChip tag={{ type: 'trip', name: trip?.name ?? '…' }} onremove={() => setParams({ trip: null })} />
+			</span>
+		{/if}
 		{#each selected as tag (tag.id)}
 			<TagChip {tag} count={false} onremove={() => removeTag(tag.id)} />
 		{/each}
@@ -804,7 +826,7 @@
 		<div class="picker">
 			<input
 				type="text"
-				placeholder={selected.length || geo || collectionId || range !== 'all' ? 'Add text or a tag…' : 'Search text or tags, e.g. receipt person:Eliot'}
+				placeholder={selected.length || geo || collectionId || tripId || range !== 'all' ? 'Add text or a tag…' : 'Search text or tags, e.g. receipt person:Eliot'}
 				aria-label="Search by text and tag"
 				autocomplete="off"
 				bind:value={input}
@@ -1205,6 +1227,7 @@
 		padding: 2px 6px;
 		min-width: 0;
 	}
+	.dated { display: inline-flex; max-width: 100%; }
 	/* Every control in the bar is the same height as a one-line search box. */
 	.tagbox, .filters :global(.btn) { box-sizing: border-box; min-height: 34px; }
 	.filters :global(.btn) { white-space: nowrap; }
@@ -1259,6 +1282,7 @@
 	.swatch.person { background: var(--person); }
 	.swatch.theme { background: var(--theme); }
 	.swatch.text { background: var(--text-tag); }
+	.swatch.trip { background: var(--trip); }
 	.swatch.color { box-shadow: 0 0 0 1px var(--line); }
 	.menu { display: flex; flex-direction: column; min-width: 200px; }
 	.menu button {

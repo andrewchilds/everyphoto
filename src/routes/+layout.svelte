@@ -22,6 +22,7 @@
 	const links = [
 		{ href: '/', label: 'Photos' },
 		{ href: '/collections', label: 'Collections' },
+		{ href: '/trips', label: 'Trips' },
 		{ href: '/tags', label: 'Tags' },
 		{ href: '/map', label: 'Map' },
 		{ href: '/people', label: 'People' },
@@ -74,6 +75,7 @@
 		--text-tag: #b7791f;
 		--danger: #b3372f;
 		--star: #d39a00;
+		--trip: #7a58c4;
 	}
 	@media (prefers-color-scheme: dark) {
 		:global(:root) {
@@ -90,6 +92,7 @@
 			--text-tag: #dba54a;
 			--danger: #ef7a72;
 			--star: #f0c040;
+			--trip: #b39df0;
 		}
 	}
 	:global(body) {

@@ -109,6 +109,18 @@ function open(): Database.Database {
 		CREATE INDEX IF NOT EXISTS collection_photos_photo ON collection_photos(photo_id, collection_id);
 		INSERT OR IGNORE INTO collections(id, name) VALUES (1, 'Starred');
 
+		-- Trips worked out from where and when photos were taken (trips.ts): every photo taken
+		-- from start_at to end_at. AUTOINCREMENT so that a link to a trip that has gone never
+		-- finds a later one.
+		CREATE TABLE IF NOT EXISTS trips (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			start_at TEXT NOT NULL,
+			end_at TEXT NOT NULL,
+			name TEXT NOT NULL,               -- the name it was given, like 'Lisbon 2012'
+			custom_name TEXT,                 -- the user's name for it, if they gave it one
+			places TEXT NOT NULL DEFAULT '[]' -- JSON array of the towns it stopped in
+		);
+
 		-- Vision feature prints, for finding photos that look alike: unit-length float32 vectors.
 		-- In their own table so that scans of photos don't have to read past them.
 		CREATE TABLE IF NOT EXISTS photo_prints (

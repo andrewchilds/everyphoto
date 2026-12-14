@@ -1,6 +1,7 @@
 import { db } from './db';
 import { STARRED } from '../collections';
 import { dropboxConnected, inDropbox } from './dropbox';
+import { tripSpan } from './trips';
 import { isVideo, VIDEO_EXTENSIONS } from '../video';
 
 export type PhotoFilter = {
@@ -10,11 +11,13 @@ export type PhotoFilter = {
 	q?: string; // full-text search over recognised text
 	geo?: { lat: number; lon: number; km: number }; // within km of a point
 	collection?: number; // in this collection
+	trip?: number; // taken during this trip
 };
 
 export function parseFilter(params: URLSearchParams): PhotoFilter {
 	const date = (v: string | null) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
 	const collection = Number(params.get('collection'));
+	const trip = Number(params.get('trip'));
 	return {
 		tags: (params.get('tags') ?? '')
 			.split(',')
@@ -24,7 +27,8 @@ export function parseFilter(params: URLSearchParams): PhotoFilter {
 		to: date(params.get('to')),
 		q: params.get('q')?.trim() || undefined,
 		geo: parseGeo(params.get('geo')),
-		collection: Number.isInteger(collection) && collection > 0 ? collection : undefined
+		collection: Number.isInteger(collection) && collection > 0 ? collection : undefined,
+		trip: Number.isInteger(trip) && trip > 0 ? trip : undefined
 	};
 }
 
@@ -46,6 +50,13 @@ function where(filter: PhotoFilter): { sql: string; args: (string | number)[] } 
 	if (filter.collection) {
 		clauses.push('EXISTS (SELECT 1 FROM collection_photos cp WHERE cp.photo_id = p.id AND cp.collection_id = ?)');
 		args.push(filter.collection);
+	}
+	if (filter.trip) {
+		const span = tripSpan(filter.trip);
+		if (span) {
+			clauses.push('p.taken_at BETWEEN ? AND ?');
+			args.push(span.start_at, span.end_at);
+		} else clauses.push('0');
 	}
 	if (filter.from) {
 		clauses.push('p.taken_at >= ?');
