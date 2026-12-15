@@ -65,7 +65,7 @@
 	.menu > button:hover, .menu > button:focus-visible { background: var(--hover); }
 	.name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	.n { margin-left: auto; padding-left: 12px; font-variant-numeric: tabular-nums; }
-	p { margin: 0; padding: 4px 8px; font-size: 12px; }
+	p { margin: 0; padding: 4px 8px; font-size: 13px; }
 	form { position: sticky; top: 0; display: flex; gap: 6px; padding: 4px; background: var(--surface); }
 	form input { flex: 1; width: 0; min-width: 120px; }
 </style>

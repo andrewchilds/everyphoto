@@ -98,6 +98,16 @@ There is no test suite. Verify changes by running the app and exercising the API
   of 5,000 people or more, built by `scripts/build-places.mjs`, imported with `?raw` so it is part
   of the server bundle). Nothing about trips may call a network geocoder. On the Photos page a trip
   is suggested in the search box as a tag with a negative id and type `trip`.
+- For You (`/for-you`, `src/lib/server/foryou.ts`, `Slideshow.svelte`) is a set of slideshows picked
+  for a day: photos from 1, 3, 5 and 10 years ago (the week around the day when the day itself has
+  fewer than `THIN_DAY`), from this day in the years those don't show, and one named person, one
+  trip and one collection. Nothing is stored. Every pick is a hash of the date and an id, so a day
+  gives the same answer each time it is asked and a new photo changes at most one pick; keep it
+  free of `Math.random()` and the clock. The browser sends its own date as `?date=`. Videos are
+  left out. The page counts a `tick` up every `HOLD` ms and each slideshow moves on `STAGGER` ms
+  after the one before it, so they change together in a ripple; one whose next photo hasn't loaded
+  sits that change out. A slideshow loads `/api/photos/<id>/image` for the photo on show and the ones either side only,
+  which for an online-only photo with Dropbox connected downloads the original.
 - "Find similar" on a collection (`/collections/<id>/similar`, `src/lib/server/similar.ts`) ranks
   the photos outside it by cosine similarity to the member each is most like, using Vision feature
   prints: unit-length float32 vectors in `photo_prints`, one per photo. The helper always takes a
@@ -150,6 +160,10 @@ There is no test suite. Verify changes by running the app and exercising the API
 - Colors are tags of type `color`. The helper names them (`colorName` in `helper/main.swift`);
   the names, swatches and tagging thresholds are in `src/lib/colors.ts`. Keep the two in sync.
 - Leaflet creates its own DOM, so style it with `:global(...)` selectors. Use Leaflet 1.9, not 2.x.
+- Cards on the Collections, Trips and People pages take their title from `CardTitle.svelte`: the
+  name as a link, and an ellipsis menu with Rename (the name becomes a text box until Enter, a
+  click elsewhere or Escape) and, where there is one, Delete, which asks for a second click in the
+  menu. Put a card's actions in that menu.
 - UI: plain CSS with the colour tokens defined in `src/routes/+layout.svelte`; support light and
   dark. No CSS framework.
 - `bin/`, `models/` and `build/` are generated and git-ignored.

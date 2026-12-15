@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { api } from '#lib/client.ts';
+	import CardTitle from '#lib/components/CardTitle.svelte';
 
 	type Person = { id: number; name: string; auto: number; photos: number; faces: number; samples: number[] };
 
@@ -15,8 +16,7 @@
 	}
 	onMount(load);
 
-	async function rename(person: Person, value: string) {
-		const name = value.trim();
+	async function rename(person: Person, name: string) {
 		if (!name || name === person.name) return;
 		failed = null;
 		try {
@@ -34,7 +34,7 @@
 
 <h1>People</h1>
 <p class="muted intro">
-	Faces are grouped automatically. Type a name to label a group. Giving two groups the same name merges them.
+	Faces are grouped automatically. Name a group from the menu beside it. Giving two groups the same name merges them.
 	To fix a single wrong face, open the photo and rename the face there.
 </p>
 {#if failed}<p class="error">{failed}</p>{/if}
@@ -46,18 +46,16 @@
 				<img src="/api/faces/{face}" alt="" loading="lazy" />
 			{/each}
 		</a>
-		<input
-			type="text"
-			list="names"
-			aria-label="Name"
-			placeholder={person.auto ? 'Who is this?' : ''}
+		<CardTitle
+			name={person.name}
+			href="/?tags={person.id}"
+			rename={person.auto ? 'Name' : 'Rename'}
 			value={person.auto ? '' : person.name}
-			onchange={(e) => rename(person, e.currentTarget.value)}
-			onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+			placeholder={person.auto ? 'Who is this?' : undefined}
+			list="names"
+			onrename={(name) => rename(person, name)}
 		/>
-		<span class="muted count">
-			{person.photos.toLocaleString()} {person.photos === 1 ? 'photo' : 'photos'}{person.auto ? ` · ${person.name}` : ''}
-		</span>
+		<span class="muted count">{person.photos.toLocaleString()} {person.photos === 1 ? 'photo' : 'photos'}</span>
 	</li>
 {/snippet}
 
@@ -99,7 +97,7 @@
 	.card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px; display: grid; gap: 8px; align-content: start; }
 	.samples { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; min-height: 60px; }
 	.samples img { width: 100%; aspect-ratio: 1; border-radius: 4px; display: block; }
-	.count { font-size: 12px; }
+	.count { font-size: 13px; }
 	.unnamed-head { display: flex; align-items: baseline; gap: 16px; margin-top: 24px; }
 	.unnamed-head h2 { margin: 0 0 8px; }
 	.error { color: var(--danger); }

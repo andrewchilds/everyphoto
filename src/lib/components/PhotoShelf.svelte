@@ -306,6 +306,7 @@
 {/if}
 
 <style>
+	h2 { font-size: 15px; margin: 24px 0 8px; }
 	aside {
 		position: fixed;
 		top: var(--header-h, 0px);
@@ -357,8 +358,8 @@
 		cursor: zoom-out;
 	}
 	.zoom img { max-width: 100%; max-height: 100vh; object-fit: contain; }
-	.path { font-size: 12px; overflow-wrap: anywhere; margin: 12px 0 4px; }
-	.meta { font-size: 12px; margin: 0 0 12px; }
+	.path { font-size: 13px; overflow-wrap: anywhere; margin: 12px 0 4px; }
+	.meta { font-size: 13px; margin: 0 0 12px; }
 	.from { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 	.from a {
 		padding: 2px 8px;
@@ -389,13 +390,13 @@
 	.face { flex: none; border-radius: 6px; }
 	.face:hover img { opacity: 0.85; }
 	.faces input { flex: 1; }
-	.unnamed { font-size: 12px; white-space: nowrap; color: var(--accent); text-decoration: none; }
+	.unnamed { font-size: 13px; white-space: nowrap; color: var(--accent); text-decoration: none; }
 	.unnamed:hover { text-decoration: underline; }
 	.tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 	.add { display: inline-flex; }
 	.add :global(.trigger) { padding: 5px; }
 	.wait { margin: 0; padding: 6px 8px; white-space: nowrap; }
-	pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 12px; margin: 0; color: var(--muted); }
+	pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 13px; margin: 0; color: var(--muted); }
 	.error { color: var(--danger); }
 	@media (max-width: 800px) {
 		aside { left: 0; width: auto; border-left: 0; }

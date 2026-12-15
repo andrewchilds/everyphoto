@@ -43,7 +43,7 @@
 		border-radius: 6px;
 		box-shadow: 0 1px 0 var(--line);
 		background: var(--surface);
-		font-size: 13px;
+		font-size: 14px;
 		line-height: 1;
 		white-space: nowrap;
 		max-width: 100%;
@@ -72,9 +72,9 @@
 	a.main, button.main { cursor: pointer; }
 	a.main:hover, button.main:hover { background: var(--hover); }
 	.dot { align-self: center; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
-	.type { color: var(--muted); font-size: 11px; }
+	.type { color: var(--muted); font-size: 12px; }
 	.name { overflow: hidden; text-overflow: ellipsis; }
-	.count { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; }
+	.count { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 13px; }
 	.remove {
 		border: 0;
 		border-left: 1px solid var(--line);

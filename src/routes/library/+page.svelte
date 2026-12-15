@@ -236,7 +236,7 @@
 		padding: 10px 12px;
 	}
 	.path { overflow-wrap: anywhere; }
-	.small { font-size: 12px; }
+	.small { font-size: 13px; }
 	.confirm { display: flex; gap: 8px; align-items: center; }
 	form { display: flex; gap: 8px; flex-wrap: wrap; }
 	form input { flex: 1 1 280px; }
@@ -245,9 +245,9 @@
 	.error { color: var(--danger); }
 	dl { display: flex; gap: 12px; flex-wrap: wrap; margin: 0 0 8px; }
 	dl div { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px 14px; min-width: 110px; }
-	dt { color: var(--muted); font-size: 12px; }
-	dd { margin: 0; font-size: 20px; font-variant-numeric: tabular-nums; }
+	dt { color: var(--muted); font-size: 13px; }
+	dd { margin: 0; font-size: 22px; font-variant-numeric: tabular-nums; }
 	.note { max-width: 70ch; }
 	.controls { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
-	code { font-size: 12px; }
+	code { font-size: 13px; }
 </style>

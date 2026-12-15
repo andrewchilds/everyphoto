@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { api } from '#lib/client.ts';
+	import CardTitle from '#lib/components/CardTitle.svelte';
 	import { tripDates, type Trip } from '#lib/trips.ts';
 
 	let trips = $state<Trip[]>([]);
@@ -30,12 +31,8 @@
 	};
 	const places = (t: Trip) => (t.places.length > 5 ? `${t.places.slice(0, 5).join(', ')} and ${t.places.length - 5} more` : t.places.join(', '));
 
-	async function rename(t: Trip, input: HTMLInputElement) {
-		const name = input.value.trim();
-		if (name === t.name) {
-			input.value = t.name;
-			return;
-		}
+	// An empty name gives the trip its automatic one back.
+	async function rename(t: Trip, name: string) {
 		failed = null;
 		try {
 			await api(`/api/trips/${t.id}`, { name });
@@ -43,8 +40,6 @@
 			failed = (e as Error).message;
 		}
 		await load();
-		// Emptied, it has its automatic name back; refused, the one it had.
-		input.value = trips.find((x) => x.id === t.id)?.name ?? t.name;
 	}
 </script>
 
@@ -65,15 +60,13 @@
 						<img src="/api/photos/{id}/thumb" alt="" loading="lazy" />
 					{/each}
 				</a>
-				<input
-					type="text"
-					aria-label="Trip name"
-					maxlength="100"
+				<CardTitle
+					name={t.name}
+					href="/?trip={t.id}"
 					placeholder={t.auto_name}
-					title={t.name === t.auto_name ? undefined : `Named automatically: ${t.auto_name}`}
-					value={t.name}
-					onchange={(e) => rename(t, e.currentTarget)}
-					onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+					onrename={(name) => rename(t, name)}
+					reset={t.name === t.auto_name ? undefined : `Use "${t.auto_name}"`}
+					onreset={() => rename(t, '')}
 				/>
 				<div class="foot">
 					<span>{tripDates(t)}</span>
@@ -94,7 +87,7 @@
 	/* One or three covers: the first spans the full width. */
 	.covers img:first-child:nth-last-child(odd) { grid-column: 1 / -1; }
 	.covers:hover img { opacity: 0.9; }
-	.foot { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 12px; }
-	.places { font-size: 12px; }
+	.foot { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 13px; }
+	.places { font-size: 13px; }
 	.error { color: var(--danger); }
 </style>

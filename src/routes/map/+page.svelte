@@ -107,7 +107,7 @@
 <style>
 	.wrap { display: flex; flex-direction: column; height: calc(100vh - 92px); min-height: 360px; }
 	.map { flex: 1; border: 1px solid var(--line); border-radius: 8px; background: var(--hover); z-index: 0; }
-	.note { margin: 8px 0 0; font-size: 12px; }
+	.note { margin: 8px 0 0; font-size: 13px; }
 	.map :global(.leaflet-container) { font: inherit; }
 	.map :global(.pile) { cursor: pointer; }
 	.map :global(.pile img) {
@@ -132,7 +132,7 @@
 		border-radius: 10px;
 		background: #1c1d1f;
 		color: #fff;
-		font-size: 11px;
+		font-size: 12px;
 		font-weight: 600;
 		text-align: center;
 		font-variant-numeric: tabular-nums;

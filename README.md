@@ -40,6 +40,9 @@ Log). To work on the UI inside the app's window, point it at a dev server:
 
 ## Features
 
+- **For You**: a page of slideshows that changes once a day. Photos from one, three, five and ten
+  years ago, from this day in the other years, and of one person you have named, one trip and one
+  collection, each fading from one photo to the next.
 - **Tags** with types: `person`, `theme` (scenes, events, activities), `object`, and `text`
   (document kinds, plus `has text`), and `color` (the colors that dominate a photo). Filter by
   any combination; colors also have swatches on the Photos page.
@@ -94,6 +97,7 @@ The app on a demo library of 362 public-domain photos from Wikimedia Commons.
 | Scanner and queue | `src/lib/server/worker.ts` | Walks folders, queues photos, runs one at a time |
 | Vision helper | `helper/main.swift` | Apple Vision classification, OCR, face detection; dominant colors; EXIF date and GPS; thumbnails |
 | Dropbox | `src/lib/server/dropbox.ts` | Sign-in, and downloads of online-only originals |
+| For You | `src/lib/server/foryou.ts` | Picks the day's slideshows |
 | People | `src/lib/server/faces.ts` | ArcFace embeddings (ONNX Runtime) and clustering |
 | Queries | `src/lib/server/query.ts` | Filtering, facets, map clusters |
 | Trips | `src/lib/server/trips.ts`, `places.ts` | Finds home and the trips away from it; names them from an offline list of towns |

@@ -1316,7 +1316,7 @@
 	.menu hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid var(--line); }
 	.years { display: flex; flex-direction: column; max-height: 232px; overflow-y: auto; }
 	.custom { display: grid; gap: 6px; padding: 4px 8px 6px; }
-	.custom label { display: grid; grid-template-columns: 40px 1fr; align-items: center; color: var(--muted); font-size: 13px; }
+	.custom label { display: grid; grid-template-columns: 40px 1fr; align-items: center; color: var(--muted); font-size: 14px; }
 	.custom.on input { border-color: var(--accent); }
 	.dots { display: inline-flex; gap: 3px; }
 	.dots span { width: 10px; height: 10px; border-radius: 50%; box-shadow: 0 0 0 1px var(--line); }
@@ -1337,7 +1337,7 @@
 	.view .row { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 	.view .row.disabled { color: var(--muted); }
 	.view input[type='checkbox'] { margin: 0; accent-color: var(--accent); }
-	.view .hint { margin: -4px 0 0; font-size: 12px; }
+	.view .hint { margin: -4px 0 0; font-size: 13px; }
 	.view .stack { display: grid; gap: 6px; }
 	.segments { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
 	.segments button { padding: 4px 0; border: 0; background: none; cursor: pointer; }
@@ -1371,14 +1371,14 @@
 	/* Heights here are set from the layout in timeline.ts: HEAD for a heading, GAP between tiles. */
 	.month h2 {
 		box-sizing: border-box;
-		height: 36px;
+		height: 44px;
 		overflow: hidden;
 		white-space: nowrap;
 		position: sticky;
 		top: calc(var(--header-h, 0px) + var(--filters-h, 0px));
 		z-index: 2;
 		margin: 0;
-		padding: 10px 0 6px;
+		padding: 12px 0 6px;
 		background: var(--bg);
 		text-transform: none;
 	}
@@ -1469,7 +1469,7 @@
 		border-radius: 999px;
 		background: var(--surface);
 		color: var(--muted);
-		font-size: 11px;
+		font-size: 12px;
 		line-height: 16px;
 		font-variant-numeric: tabular-nums;
 		white-space: nowrap;

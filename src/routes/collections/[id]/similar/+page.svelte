@@ -234,7 +234,7 @@
 		background: var(--bg);
 	}
 	.title { flex: 1 1 260px; min-width: 0; }
-	.title a { font-size: 12px; text-decoration: none; }
+	.title a { font-size: 13px; text-decoration: none; }
 	.title a:hover { text-decoration: underline; }
 	.title h1 { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 600; }

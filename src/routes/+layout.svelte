@@ -20,6 +20,7 @@
 	}
 
 	const links = [
+		{ href: '/for-you', label: 'For You' },
 		{ href: '/', label: 'Photos' },
 		{ href: '/collections', label: 'Collections' },
 		{ href: '/trips', label: 'Trips' },
@@ -99,7 +100,7 @@
 		margin: 0;
 		background: var(--bg);
 		color: var(--fg);
-		font: 14px/1.45 -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif;
+		font: 15px/1.45 -apple-system, BlinkMacSystemFont, 'Helvetica Neue', sans-serif;
 	}
 	:global(input, select, button) { font: inherit; color: inherit; }
 	:global(input[type='text'], input[type='search'], input[type='date'], select) {
@@ -119,8 +120,8 @@
 	:global(button.btn:hover) { background: var(--hover); }
 	:global(button.btn:disabled) { opacity: 0.5; cursor: default; }
 	:global(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
-	:global(h1) { font-size: 20px; margin: 0 0 16px; }
-	:global(h2) { font-size: 14px; margin: 24px 0 8px; text-transform: capitalize; }
+	:global(h1) { font-size: 26px; line-height: 1.2; font-weight: 650; letter-spacing: -0.01em; margin: 0 0 16px; }
+	:global(h2) { font-size: 18px; line-height: 1.3; margin: 28px 0 10px; text-transform: capitalize; }
 	:global(.muted) { color: var(--muted); }
 
 	header {
@@ -149,7 +150,7 @@
 		margin-left: auto;
 		color: var(--muted);
 		text-decoration: none;
-		font-size: 13px;
+		font-size: 14px;
 		font-variant-numeric: tabular-nums;
 		display: flex;
 		align-items: center;

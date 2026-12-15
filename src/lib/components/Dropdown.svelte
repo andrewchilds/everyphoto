@@ -8,6 +8,7 @@
 		children,
 		active = false,
 		chevron = true,
+		quiet = false,
 		ariaLabel,
 		onclose
 	}: {
@@ -17,6 +18,8 @@
 		active?: boolean;
 		/** Set to false for an icon-only trigger. */
 		chevron?: boolean;
+		/** A trigger with no border or background until it is pointed at, for an icon beside a title. */
+		quiet?: boolean;
 		ariaLabel?: string;
 		onclose?: () => void;
 	} = $props();
@@ -83,6 +86,7 @@
 	<button
 		class="btn trigger"
 		class:active
+		class:quiet
 		type="button"
 		aria-haspopup="true"
 		aria-expanded={open}
@@ -108,6 +112,8 @@
 	.dropdown { position: relative; display: inline-flex; }
 	.trigger { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
 	.trigger.active { border-color: var(--accent); }
+	.trigger.quiet { padding: 4px 6px; border-color: transparent; background: none; color: var(--muted); }
+	.trigger.quiet:hover, .trigger.quiet[aria-expanded='true'] { background: var(--hover); color: var(--fg); }
 	.chevron { flex: none; color: var(--muted); transition: transform 0.12s; }
 	.trigger[aria-expanded='true'] .chevron { transform: rotate(180deg); }
 	.panel {

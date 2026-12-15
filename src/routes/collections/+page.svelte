@@ -2,15 +2,13 @@
 	import { onMount } from 'svelte';
 	import Star from '@lucide/svelte/icons/star';
 	import { api } from '#lib/client.ts';
+	import CardTitle from '#lib/components/CardTitle.svelte';
 	import { STARRED, type Collection } from '#lib/collections.ts';
 
 	let collections = $state<Collection[]>([]);
 	let loaded = $state(false);
 	let failed = $state<string | null>(null);
 	let newName = $state('');
-	// The collection whose Delete button is waiting for its confirming click.
-	let confirming = $state<number | null>(null);
-
 	async function load() {
 		collections = (await api<{ collections: Collection[] }>('/api/collections')).collections;
 		loaded = true;
@@ -20,7 +18,6 @@
 	/** Run a change, then show the list as it now is. */
 	async function change(request: () => Promise<unknown>) {
 		failed = null;
-		confirming = null;
 		try {
 			await request();
 		} catch (e) {
@@ -40,14 +37,8 @@
 		void change(() => api('/api/collections', { name }).then(() => (newName = '')));
 	}
 
-	function rename(c: Collection, input: HTMLInputElement) {
-		const name = input.value.trim();
-		if (!name || name === c.name) {
-			input.value = c.name;
-			return;
-		}
-		// A refused name leaves the list as it was, so put the old one back in the box.
-		void change(() => api(`/api/collections/${c.id}`, { name })).then(() => failed && (input.value = c.name));
+	function rename(c: Collection, name: string) {
+		if (name) void change(() => api(`/api/collections/${c.id}`, { name }));
 	}
 </script>
 
@@ -60,7 +51,7 @@
 </div>
 <p class="muted intro">
 	Groups of photos you put together. To add photos, open one and use Add to collection, or select several on the
-	Photos page. The star on a photo puts it in Starred.
+	Photos page. The star on a photo puts it in Starred. Rename or delete a collection from the menu beside its name.
 </p>
 {#if failed}<p class="error">{failed}</p>{/if}
 
@@ -74,30 +65,22 @@
 					{/each}
 				</a>
 				{#if c.id === STARRED}
-					<strong class="starred"><Star size={15} aria-hidden="true" /> {c.name}</strong>
+					<CardTitle name={c.name} href="/?collection={c.id}">
+						{#snippet icon()}<span class="star"><Star size={16} aria-hidden="true" /></span>{/snippet}
+					</CardTitle>
 				{:else}
-					<input
-						type="text"
-						aria-label="Collection name"
-						maxlength="100"
-						value={c.name}
-						onchange={(e) => rename(c, e.currentTarget)}
-						onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+					<CardTitle
+						name={c.name}
+						href="/?collection={c.id}"
+						onrename={(name) => rename(c, name)}
+						ondelete={() => change(() => api(`/api/collections/${c.id}`, undefined, 'DELETE'))}
+						deleteHint="Delete this collection. Its photos stay in Everyphoto."
 					/>
 				{/if}
 				<div class="foot">
 					<span class="muted">{c.count.toLocaleString()} {c.count === 1 ? 'photo' : 'photos'}</span>
 					{#if c.count > 0}
 						<a class="link similar" href="/collections/{c.id}/similar" title="Photos outside this collection that look like the ones in it">Find similar</a>
-					{/if}
-					{#if c.id !== STARRED}
-						{#if confirming === c.id}
-							<button class="link danger" type="button" onblur={() => (confirming = null)} onclick={() => change(() => api(`/api/collections/${c.id}`, undefined, 'DELETE'))}>
-								Confirm delete
-							</button>
-						{:else}
-							<button class="link" type="button" title="Delete this collection. Its photos stay in Everyphoto." onclick={() => (confirming = c.id)}>Delete…</button>
-						{/if}
 					{/if}
 				</div>
 			</li>
@@ -117,13 +100,12 @@
 	/* One or three covers: the first spans the full width. */
 	.covers img:first-child:nth-last-child(odd) { grid-column: 1 / -1; }
 	.covers:hover img { opacity: 0.9; }
-	.starred { display: flex; align-items: center; gap: 6px; min-height: 33px; padding: 0 2px; }
-	.starred :global(svg) { color: var(--star); fill: currentColor; }
-	.foot { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 12px; }
-	.link { border: 0; background: none; padding: 0; color: var(--muted); cursor: pointer; }
-	.link.similar { margin-right: auto; text-decoration: none; }
+	.star { display: flex; color: var(--star); }
+	.star :global(svg) { fill: currentColor; }
+	.foot { display: flex; align-items: baseline; gap: 8px; font-size: 13px; }
+	.link { color: var(--muted); }
+	.link.similar { text-decoration: none; }
 	.link.similar::before { content: '· '; }
 	.link:hover { color: var(--fg); text-decoration: underline; }
-	.link.danger { color: var(--danger); font-weight: 600; }
 	.error { color: var(--danger); }
 </style>

@@ -218,7 +218,7 @@
 	}
 	dialog::backdrop { background: rgb(0 0 0 / 0.5); }
 	header { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; padding: 12px 16px; }
-	header h2 { margin: 0; font-size: 15px; text-transform: none; }
+	header h2 { margin: 0; font-size: 17px; text-transform: none; }
 	.map { height: min(62vh, 620px); background: var(--hover); }
 	.map.drawing, .map.drawing :global(.leaflet-interactive) { cursor: crosshair; }
 	footer { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 16px; }

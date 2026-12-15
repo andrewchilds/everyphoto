@@ -5,7 +5,7 @@ export type TimelineMonth = { key: string; shapes: string };
 
 /** Space between tiles, and the height of a group's heading. Both match the page's CSS. */
 export const GAP = 4;
-export const HEAD = 36;
+export const HEAD = 44;
 
 /** What the grid's headings divide it by. */
 export const GROUPINGS = ['month', 'year', 'none'] as const;
