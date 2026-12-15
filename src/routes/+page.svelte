@@ -14,12 +14,15 @@
 	import Dropdown from '#lib/components/Dropdown.svelte';
 	import LocationDialog from '#lib/components/LocationDialog.svelte';
 	import PhotoShelf from '#lib/components/PhotoShelf.svelte';
+	import SlideshowView from '#lib/components/SlideshowView.svelte';
 	import TagChip from '#lib/components/TagChip.svelte';
 	import { indexing, refreshStatus } from '#lib/status.svelte.ts';
 	import { buildLayout, groupMonths, locate, rowAt, rowsBetween, rowTop, GAP, GROUPINGS, HEAD, type Grouping, type TimelineMonth } from '#lib/timeline.ts';
 
-	// Filter state lives in the URL: ?tags=1,2&range=12m&from=&to=&q=&geo=lat,lon,km&collection=3&trip=4
-	// ?view=faces is face mode, which only applies while the filter has exactly one person.
+	// Filter state lives in the URL: ?tags=1,2&range=12m&from=&to=&q=&geo=lat,lon,km&collection=3&trip=4&day=MM-DD
+	// ?view= picks what shows the results: the photo grid when it is absent, `slideshow`, or `faces`
+	// for the face grid, which only applies while the filter has exactly one person. With the
+	// slideshow, ?photo=<id> is the photo to start on; it is taken off the URL once that is found.
 	let params = $derived(page.url.searchParams);
 	let selectedIds = $derived(
 		(params.get('tags') ?? '').split(',').map(Number).filter((n) => n > 0)
@@ -31,7 +34,15 @@
 	let geo = $derived(parseGeo(params.get('geo')));
 	let collectionId = $derived(Number(params.get('collection')) || null);
 	let tripId = $derived(Number(params.get('trip')) || null);
+	// This day of the year, in every year.
+	let onDay = $derived(/^\d{2}-\d{2}$/.test(params.get('day') ?? '') ? params.get('day') : null);
+	let onDayLabel = $derived.by(() => {
+		if (!onDay) return '';
+		const d = new Date(2000, Number(onDay.slice(0, 2)) - 1, Number(onDay.slice(3)));
+		return `${d.toLocaleDateString(undefined, { day: 'numeric', month: 'long' })}, every year`;
+	});
 	let wantFaces = $derived(params.get('view') === 'faces');
+	let slideshow = $derived(params.get('view') === 'slideshow');
 	let locationOpen = $state(false);
 
 	let allTags = $state<Tag[]>([]);
@@ -62,6 +73,7 @@
 	let faceMode = $derived(wantFaces && facePerson != null);
 	// The server decides the same thing from the tags, so go by what it sent.
 	let showFaces = $derived(faceMode && facesLayout);
+	let view = $derived(slideshow ? 'slideshow' : faceMode ? 'faces' : 'grid');
 	let stale = $derived((indexing.status?.counts.done ?? 0) !== doneAtLoad && !loading);
 
 	function setParams(changes: Record<string, string | null>, replace = false) {
@@ -80,6 +92,7 @@
 		if (selectedIds.length) p.set('tags', selectedIds.join(','));
 		if (collectionId) p.set('collection', String(collectionId));
 		if (tripId) p.set('trip', String(tripId));
+		if (onDay) p.set('day', onDay);
 		const dates = rangeDates(range, from, to);
 		if (dates.from) p.set('from', dates.from);
 		if (dates.to) p.set('to', dates.to);
@@ -137,9 +150,20 @@
 		failed = null;
 		// Fetch the photos that will be on screen along with the outline, so both swap in at once:
 		// the same part of the grid on a refresh, the top after a filter change.
-		const openId = openIndex == null ? null : photoAt(openIndex)?.id;
-		const wanted = new Set(anchor && visibleChunks ? span(visibleChunks[0], visibleChunks[1]) : [0]);
-		if (openIndex != null) wanted.add(Math.floor(openIndex / CHUNK));
+		// The slideshow has a photo on show whether or not the shelf is open.
+		let keep = slideshow ? slideIndex : openIndex;
+		// After a change of filter the slideshow starts again from the first photo.
+		let openId = keep == null || (slideshow && restart) ? null : photoAt(keep)?.id;
+		const startId = slideshow ? Number(params.get('photo')) || null : null;
+		try {
+			const startAt = startId ? (await fetchIds()).indexOf(startId) : -1;
+			if (startAt >= 0) [keep, openId] = [startAt, startId];
+		} catch {
+			// The load below reports what is wrong.
+		}
+		if (id !== requestId) return;
+		const wanted = new Set(slideshow ? [] : anchor && visibleChunks ? span(visibleChunks[0], visibleChunks[1]) : [0]);
+		if (keep != null) wanted.add(Math.floor(keep / CHUNK));
 		try {
 			const [res, ...lists] = await Promise.all([
 				api<{ months: TimelineMonth[]; faces: boolean; total: number; facets: Tag[] }>(`/api/photos/timeline?${query()}`),
@@ -148,14 +172,16 @@
 			if (id !== requestId) return;
 			const fresh: Record<number, Photo[]> = {};
 			[...wanted].forEach((n, i) => lists[i].length && (fresh[n] = lists[i]));
-			if (openIndex != null) {
+			if (keep != null) {
 				// Keep the shelf on its photo if it is still nearby; otherwise on the same position.
 				let at = -1;
 				for (const [n, list] of Object.entries(fresh)) {
 					const j = list.findIndex((p) => p.id === openId);
 					if (j >= 0) at = Number(n) * CHUNK + j;
 				}
-				openIndex = at >= 0 ? at : res.total ? Math.min(openIndex, res.total - 1) : null;
+				const next = at >= 0 ? at : res.total ? Math.min(keep, res.total - 1) : null;
+				if (slideshow) slideIndex = next ?? 0;
+				if (openIndex != null) openIndex = next;
 			}
 			months = res.months;
 			facesLayout = res.faces;
@@ -165,6 +191,8 @@
 			facets = res.facets;
 			doneAtLoad = indexing.status?.counts.done ?? doneAtLoad;
 			if (!anchor) window.scrollTo(0, 0);
+			restart = false;
+			if (startId) setParams({ photo: null }, true);
 		} catch (e) {
 			if (id === requestId) failed = (e as Error).message;
 		} finally {
@@ -214,14 +242,53 @@
 		collectionChanged(STARRED);
 	}
 
-	// Reload whenever the URL's filter changes.
+	// Reload whenever the URL's filter changes. Going to or from the slideshow leaves the results
+	// as they are, so that doesn't.
+	let filterKey = $derived(query());
 	$effect(() => {
-		void page.url.search;
+		void filterKey;
 		picked = [];
 		clearChosen();
 		anchor = null;
-		untrack(refresh);
+		untrack(() => {
+			restart = true;
+			slideIndex = 0;
+			if (slideshow && openIndex != null) openIndex = 0;
+			refresh();
+		});
 	});
+
+	// --- slideshow: the results one photo at a time, in place of the grid ---
+	let slideIndex = $state(0);
+	let restart = false; // the filter has changed since the last load
+	// The photo the slideshow was left on, for the grid to scroll to once it is back.
+	let returnTo = $state<number | null>(null);
+	let wasSlideshow = false;
+	// Start from the shelf's photo, or the top of what the grid was showing; go back to the grid there.
+	$effect(() => {
+		const on = slideshow;
+		untrack(() => {
+			if (on && !wasSlideshow) slideIndex = Math.min(openIndex ?? anchor?.index ?? 0, Math.max(total - 1, 0));
+			if (!on && wasSlideshow) returnTo = slideIndex;
+			wasSlideshow = on;
+		});
+	});
+	$effect(() => {
+		if (!gridEl || !gridWidth || returnTo == null) return;
+		const index = returnTo;
+		returnTo = null;
+		untrack(() => {
+			const at = locate(layout, index);
+			if (at) scrollGridTo(rowTop(layout, at.month, at.row), 8);
+			measure();
+		});
+	});
+
+	/** The slideshow and the shelf, when it is open beside it, are on the same photo. */
+	function showSlide(index: number) {
+		slideIndex = index;
+		if (openIndex != null) openIndex = index;
+	}
 
 	// --- face mode: pick faces and move them to another person ---
 	let picked = $state<number[]>([]);
@@ -533,6 +600,7 @@
 			if (range !== 'all') setRange('all');
 			else if (geo) applyGeo(null);
 			else if (selectedIds.length) removeTag(selectedIds[selectedIds.length - 1]);
+			else if (onDay) setParams({ day: null });
 			else if (tripId) setParams({ trip: null });
 			else if (collectionId) setParams({ collection: null });
 		}
@@ -576,7 +644,7 @@
 		setParams({ range: dates.from || dates.to ? 'custom' : null, from: dates.from || null, to: dates.to || null });
 	}
 
-	let hasFilter = $derived(selectedIds.length > 0 || range !== 'all' || q !== '' || geo != null || collectionId != null || tripId != null);
+	let hasFilter = $derived(selectedIds.length > 0 || range !== 'all' || q !== '' || geo != null || collectionId != null || tripId != null || onDay != null);
 	// Colours have their own menu, so they stay out of the facet strip.
 	let visibleFacets = $derived(
 		facets.filter((t) => t.type !== 'color' && !selectedIds.includes(t.id)).slice(0, 24)
@@ -747,7 +815,7 @@
 		void chunks;
 		void loading;
 		clearTimeout(chunkTimer);
-		if (wanted) chunkTimer = setTimeout(() => void ensureRange(wanted[0] * CHUNK, wanted[1] * CHUNK), 80);
+		if (wanted && !slideshow) chunkTimer = setTimeout(() => void ensureRange(wanted[0] * CHUNK, wanted[1] * CHUNK), 80);
 	});
 
 	// The shelf steps through the whole result set; keep the photos around its position loaded,
@@ -810,6 +878,9 @@
 				<TagChip tag={{ type: 'trip', name: trip?.name ?? '…' }} onremove={() => setParams({ trip: null })} />
 			</span>
 		{/if}
+		{#if onDay}
+			<TagChip tag={{ type: 'date', name: onDayLabel }} onremove={() => setParams({ day: null })} />
+		{/if}
 		{#each selected as tag (tag.id)}
 			<TagChip {tag} count={false} onremove={() => removeTag(tag.id)} />
 		{/each}
@@ -826,7 +897,7 @@
 		<div class="picker">
 			<input
 				type="text"
-				placeholder={selected.length || geo || collectionId || tripId || range !== 'all' ? 'Add text or a tag…' : 'Search text or tags, e.g. receipt person:Eliot'}
+				placeholder={selected.length || geo || collectionId || tripId || onDay || range !== 'all' ? 'Add text or a tag…' : 'Search text or tags, e.g. receipt person:Eliot'}
 				aria-label="Search by text and tag"
 				autocomplete="off"
 				bind:value={input}
@@ -921,10 +992,18 @@
 
 	<button class="btn" class:active={geo != null} type="button" onclick={() => (locationOpen = true)}>Location…</button>
 
-	<Dropdown ariaLabel="View settings" chevron={false} active={faceMode}>
+	<Dropdown ariaLabel="View settings" chevron={false} active={view !== 'grid'}>
 		{#snippet label()}<SlidersHorizontal size={16} aria-hidden="true" />{/snippet}
 		{#snippet children()}
 			<div class="view">
+				<div class="stack">
+					<span id="view-mode">View</span>
+					<div class="segments" role="group" aria-labelledby="view-mode">
+						<button type="button" aria-pressed={view === 'grid'} onclick={() => setParams({ view: null })}>Photo grid</button>
+						<button type="button" aria-pressed={view === 'slideshow'} onclick={() => setParams({ view: 'slideshow' })}>Slideshow</button>
+						<button type="button" aria-pressed={view === 'faces'} disabled={!facePerson} onclick={() => setParams({ view: 'faces' })}>Face grid</button>
+					</div>
+				</div>
 				<label class="stack">
 					Thumbnail size
 					<input class="size" type="range" min={TILE.min} max={TILE.max} step="10" bind:value={tileSize} />
@@ -937,20 +1016,11 @@
 						{/each}
 					</div>
 				</div>
-				<label class="row" class:disabled={!facePerson}>
-					<input
-						type="checkbox"
-						checked={faceMode}
-						disabled={!facePerson}
-						onchange={(e) => setParams({ view: e.currentTarget.checked ? 'faces' : null })}
-					/>
-					Face mode
-				</label>
 				<p class="muted hint">
 					{#if facePerson}
-						Show the faces recognised as {facePerson.name} instead of whole photos, to check them and move any that are someone else.
+						The face grid shows the faces recognised as {facePerson.name} instead of whole photos, to check them and move any that are someone else.
 					{:else}
-						Filter by exactly one person to show their faces instead of whole photos.
+						Filter by exactly one person to use the face grid.
 					{/if}
 				</p>
 			</div>
@@ -1046,6 +1116,22 @@
 	{/if}
 </section>
 
+{#if slideshow && total > 0}
+	<!-- Fills the window under the filter bar; the grid and what goes with it are not drawn. -->
+	<div class="slides" style:top="calc(var(--header-h, 0px) + {filtersHeight}px)">
+		<SlideshowView
+			index={slideIndex}
+			count={total}
+			{photoAt}
+			ensure={ensureRange}
+			held={openIndex != null}
+			onindex={showSlide}
+			oninfo={() => (openIndex = openIndex == null ? slideIndex : null)}
+			onstar={toggleStar}
+		/>
+		{#if failed}<p class="error">{failed}</p>{/if}
+	</div>
+{:else}
 <div class="summary">
 	<span>
 		{#if failed}
@@ -1173,11 +1259,12 @@
 		{/if}
 	</p>
 {/if}
+{/if}
 
 {#if openIndex != null && shelfPhoto}
 	<PhotoShelf
 		photo={shelfPhoto}
-		bind:index={openIndex}
+		bind:index={() => openIndex ?? 0, (i) => (slideshow ? showSlide(i) : (openIndex = i))}
 		count={total}
 		people={allTags.filter((t) => t.type === 'person').map((t) => t.name)}
 		{collections}
@@ -1333,16 +1420,14 @@
 	.colors button:hover { transform: scale(1.15); }
 	.colors button[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent); }
 	.summary { display: flex; gap: 16px; align-items: center; min-height: 20px; margin: 4px 0 8px; color: var(--muted); font-variant-numeric: tabular-nums; }
-	.view { display: grid; gap: 10px; width: 240px; padding: 8px; }
-	.view .row { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
-	.view .row.disabled { color: var(--muted); }
-	.view input[type='checkbox'] { margin: 0; accent-color: var(--accent); }
+	.view { display: grid; gap: 10px; width: 280px; padding: 8px; }
 	.view .hint { margin: -4px 0 0; font-size: 13px; }
 	.view .stack { display: grid; gap: 6px; }
 	.segments { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
 	.segments button { padding: 4px 0; border: 0; background: none; cursor: pointer; }
 	.segments button + button { border-left: 1px solid var(--line); }
 	.segments button:hover { background: var(--hover); }
+	.segments button:disabled { color: var(--muted); background: none; opacity: 0.6; cursor: default; }
 	.segments button[aria-pressed='true'] { background: var(--accent); color: #fff; }
 	.segments button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 	.size { box-sizing: border-box; width: 100%; min-width: 0; margin: 0; accent-color: var(--accent); cursor: pointer; }
@@ -1477,6 +1562,13 @@
 	}
 	.dates button:hover { color: var(--fg); background: var(--hover); }
 	.dates button[aria-current] { color: var(--surface); background: var(--accent); border-color: var(--accent); font-weight: 600; }
+	/* The slideshow takes the window under the sticky bars, and makes room for the shelf. */
+	.slides { position: fixed; left: 0; right: 0; bottom: 0; z-index: 1; }
+	.shelved .slides { right: var(--shelf-w); }
+	@media (max-width: 800px) {
+		.shelved .slides { right: 0; }
+	}
+	.slides .error { position: absolute; top: 10px; left: 14px; z-index: 4; margin: 0; padding: 4px 10px; border-radius: 6px; background: var(--surface); }
 	.empty { text-align: center; color: var(--muted); padding: 40px 0; }
 	.empty a { color: var(--accent); }
 </style>

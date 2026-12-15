@@ -60,7 +60,7 @@
 <ul class="cards">
 	{#each sections as s, i (`${date}:${s.key}`)}
 		<li class="card">
-			<Slideshow photos={s.photos} label={s.title} {tick} delay={i * STAGGER} />
+			<Slideshow photos={s.photos} label={s.title} href={s.href} {tick} delay={i * STAGGER} />
 			<div class="foot">
 				<div>
 					<strong>{s.title}</strong>
@@ -79,10 +79,10 @@
 <style>
 	.head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
 	.head h1 { margin: 0; }
-	.cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); gap: 16px; }
+	.cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 520px), 1fr)); gap: 20px; }
 	.card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px; display: grid; gap: 10px; align-content: start; }
 	.foot { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 0 2px; }
-	.foot strong { font-size: 17px; }
+	.foot strong { font-size: 20px; line-height: 1.3; }
 	.about, .all { font-size: 13px; }
 	.all { white-space: nowrap; }
 	a.all { color: var(--muted); text-decoration: none; }

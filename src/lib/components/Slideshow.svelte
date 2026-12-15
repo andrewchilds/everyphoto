@@ -5,7 +5,9 @@
 
 	// Photos shown one at a time, each fading in over the one before. The page counts `tick` up and
 	// every slideshow on it moves on when it changes, `delay` ms later, so they change in a ripple.
-	let { photos, label, tick, delay = 0 }: { photos: { id: number; taken_at: string }[]; label: string; tick: number; delay?: number } = $props();
+	// With `href`, the Photos page showing what the photos were picked from, a click on the photo
+	// opens that as a slideshow starting from it.
+	let { photos, label, tick, delay = 0, href }: { photos: { id: number; taken_at: string }[]; label: string; tick: number; delay?: number; href?: string } = $props();
 
 	let current = $state(0);
 	// The one being faded over, which stays up underneath until the next change.
@@ -65,6 +67,9 @@
 		<span>{date(photos[current].taken_at)}</span>
 		{#if count > 1}<span class="n">{current + 1} / {count}</span>{/if}
 	</div>
+	{#if href}
+		<a class="open" href="{href}&view=slideshow&photo={photos[current].id}" aria-label="Open {label} as a slideshow from this photo"></a>
+	{/if}
 	{#if count > 1}
 		<button class="nav prev" type="button" aria-label="Previous photo" onclick={() => show(before, true)}><ChevronLeft size={20} /></button>
 		<button class="nav next" type="button" aria-label="Next photo" onclick={() => show(next, true)}><ChevronRight size={20} /></button>
@@ -86,6 +91,9 @@
 		background: linear-gradient(transparent, rgb(0 0 0 / 0.6));
 		text-shadow: 0 1px 2px rgb(0 0 0 / 0.6);
 	}
+	/* Over the photo and under the arrows. */
+	.open { position: absolute; inset: 0; z-index: 3; }
+	.open:focus-visible { outline-offset: -3px; }
 	.n { font-variant-numeric: tabular-nums; opacity: 0.85; }
 	.nav {
 		position: absolute; z-index: 3; top: 50%; translate: 0 -50%;

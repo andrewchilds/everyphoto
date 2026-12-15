@@ -91,7 +91,7 @@ export function todayFor(date: string): TodaySection[] {
 		`substr(p.taken_at, 6, 5) = ? AND p.taken_at < ? AND substr(p.taken_at, 1, 4) NOT IN (${shown.map(() => '?').join(',')})`,
 		date.slice(5), `${date}T00:00:00`, ...shown
 	);
-	out.unshift({ key: 'day', kind: 'day', title: 'On This Day', from: date, to: date, ...onThisDay });
+	out.unshift({ key: 'day', kind: 'day', title: 'On This Day', from: date, to: date, href: `/?day=${date.slice(5)}`, ...onThisDay });
 
 	const people = db
 		.prepare(

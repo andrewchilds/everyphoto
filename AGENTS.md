@@ -61,7 +61,7 @@ There is no test suite. Verify changes by running the app and exercising the API
   `db.ts` (schema, SQL functions) or the worker loop need a server restart to take effect.
 - Schema changes: add an idempotent migration in `open()` in `db.ts` (see the `lat`/`lon`
   columns). Existing databases must keep working; backfill in the worker if needed.
-- Photo filter state lives in the URL (`tags`, `range`, `from`, `to`, `q`, `geo`, `collection`, `trip`). Add new
+- Photo filter state lives in the URL (`tags`, `range`, `from`, `to`, `q`, `geo`, `collection`, `trip`, `day`). Add new
   filters to `parseFilter` and `where` in `query.ts` so photos, facets and map queries all honour
   them.
 - The Photos page is virtualised. `/api/photos/timeline` returns one character per matching photo
@@ -72,6 +72,20 @@ There is no test suite. Verify changes by running the app and exercising the API
   (month, year or none; kept in `localStorage`) merges the months on the client with `groupMonths`,
   so `layout.months` holds groups; the date list and `activeKey` still work from the raw months. Photos are addressed by their index
   in the result set, so anything that changes the result set must go through `load()`.
+- The Photos page has three views, chosen in the view settings and kept in `?view=`: the photo grid
+  (no value), `slideshow`, and `faces`, the face grid, which needs exactly one person in the filter.
+  `view=faces` changes the query; `view=slideshow` doesn't, so the page reloads on a change to
+  `filterKey` (the query string it sends), not to the URL. The slideshow (`SlideshowView.svelte`)
+  replaces the grid with a dark stage fixed under the filter bar: the photo at `slideIndex` fading
+  in over the one before, its thumbnail shown at full size until `/api/photos/<id>/image` arrives,
+  and a strip of thumbnails laid out by index (`THUMB`/`STEP`, in sync with its CSS) that draws only
+  the ones near the part on screen. It reads the same chunks as the grid through `photoAt` and
+  `ensureRange`, and fetches the image of the photo on show and the next one only. With the shelf
+  open, `openIndex` and `slideIndex` move together (`showSlide`) and the slideshow waits. Leaving
+  it scrolls the grid to the photo it was on (`returnTo`). `?photo=<id>` with `view=slideshow`
+  starts it on that photo: `load` finds the photo's index from `/api/photos/ids` and takes the
+  parameter off the URL.
+- `?day=MM-DD` filters to photos taken on that day of any year, shown as a date chip.
 - `taken_at` is local wall-clock text (`YYYY-MM-DDTHH:MM:SS`), compared as a string.
 - A selection on the Photos page is a set of photo ids, which can include photos that aren't
   loaded: shift-click and "Select all" get ids from `/api/photos/ids`. Bulk actions post the ids
@@ -106,7 +120,10 @@ There is no test suite. Verify changes by running the app and exercising the API
   free of `Math.random()` and the clock. The browser sends its own date as `?date=`. Videos are
   left out. The page counts a `tick` up every `HOLD` ms and each slideshow moves on `STAGGER` ms
   after the one before it, so they change together in a ripple; one whose next photo hasn't loaded
-  sits that change out. A slideshow loads `/api/photos/<id>/image` for the photo on show and the ones either side only,
+  sits that change out. A click on a slideshow's photo opens the section's `href` (the Photos page filtered
+  to what it was picked from; `?day=` for On This Day) with `view=slideshow&photo=<id>`. The Photos page
+  shows everything the filter matches, so more than the section counts: videos, and for On This Day
+  the years that have a slideshow of their own. A slideshow loads `/api/photos/<id>/image` for the photo on show and the ones either side only,
   which for an online-only photo with Dropbox connected downloads the original.
 - "Find similar" on a collection (`/collections/<id>/similar`, `src/lib/server/similar.ts`) ranks
   the photos outside it by cosine similarity to the member each is most like, using Vision feature

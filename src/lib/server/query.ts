@@ -12,6 +12,7 @@ export type PhotoFilter = {
 	geo?: { lat: number; lon: number; km: number }; // within km of a point
 	collection?: number; // in this collection
 	trip?: number; // taken during this trip
+	day?: string; // taken on this day of any year, 'MM-DD'
 };
 
 export function parseFilter(params: URLSearchParams): PhotoFilter {
@@ -28,7 +29,8 @@ export function parseFilter(params: URLSearchParams): PhotoFilter {
 		q: params.get('q')?.trim() || undefined,
 		geo: parseGeo(params.get('geo')),
 		collection: Number.isInteger(collection) && collection > 0 ? collection : undefined,
-		trip: Number.isInteger(trip) && trip > 0 ? trip : undefined
+		trip: Number.isInteger(trip) && trip > 0 ? trip : undefined,
+		day: /^\d{2}-\d{2}$/.test(params.get('day') ?? '') ? params.get('day')! : undefined
 	};
 }
 
@@ -57,6 +59,10 @@ function where(filter: PhotoFilter): { sql: string; args: (string | number)[] } 
 			clauses.push('p.taken_at BETWEEN ? AND ?');
 			args.push(span.start_at, span.end_at);
 		} else clauses.push('0');
+	}
+	if (filter.day) {
+		clauses.push('substr(p.taken_at, 6, 5) = ?');
+		args.push(filter.day);
 	}
 	if (filter.from) {
 		clauses.push('p.taken_at >= ?');

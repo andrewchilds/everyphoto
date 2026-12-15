@@ -93,7 +93,7 @@
 
 <style>
 	.intro { max-width: 70ch; }
-	.cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; }
+	.cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); gap: 16px; }
 	.card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px; display: grid; gap: 8px; align-content: start; }
 	.samples { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; min-height: 60px; }
 	.samples img { width: 100%; aspect-ratio: 1; border-radius: 4px; display: block; }
