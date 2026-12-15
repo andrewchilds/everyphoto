@@ -20,7 +20,7 @@
 	}
 
 	const links = [
-		{ href: '/for-you', label: 'For You' },
+		{ href: '/today', label: 'Today' },
 		{ href: '/', label: 'Photos' },
 		{ href: '/collections', label: 'Collections' },
 		{ href: '/trips', label: 'Trips' },

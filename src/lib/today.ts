@@ -1,9 +1,9 @@
 /**
- * One slideshow on the For You page. `photos` are the ones picked for the day, oldest first, out of
+ * One slideshow on the Today page. `photos` are the ones picked for the day, oldest first, out of
  * the `count` it could have shown. `from` and `to` are the days it covers ('YYYY-MM-DD'), for the
  * kinds that are about a date; `href` is the Photos page showing everything it was picked from.
  */
-export type ForYouSection = {
+export type TodaySection = {
 	key: string;
 	kind: 'day' | 'years' | 'person' | 'trip' | 'collection';
 	title: string;

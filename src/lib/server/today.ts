@@ -2,7 +2,7 @@ import { db } from './db';
 import { listCollections } from './collections';
 import { IS_VIDEO } from './query';
 import { listTrips } from './trips';
-import { localDay, type ForYouSection } from '../foryou';
+import { localDay, type TodaySection } from '../today';
 
 /** Photos in one slideshow. */
 const SLIDES = 12;
@@ -65,11 +65,11 @@ const span = (from: string, to: string) => [`${from}T00:00:00`, `${to}T23:59:59`
  * for: photos from one, three, five and ten years ago, from this day in the other years, and one
  * person, one trip and one collection. Those with nothing to show are left out.
  */
-export function forYou(date: string): ForYouSection[] {
+export function todayFor(date: string): TodaySection[] {
 	const [year, month, day] = date.split('-').map(Number);
 	const dayNumber = Math.floor(Date.UTC(year, month - 1, day) / 86400e3);
 	const seed = (key: string) => hash(`${date}:${key}`);
-	const out: ForYouSection[] = [];
+	const out: TodaySection[] = [];
 	// Years whose photos from this very day have a slideshow to themselves.
 	const shown: string[] = [];
 

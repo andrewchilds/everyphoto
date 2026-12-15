@@ -2,16 +2,16 @@
 	import { onMount } from 'svelte';
 	import { api } from '#lib/client.ts';
 	import Slideshow from '#lib/components/Slideshow.svelte';
-	import { localDay, type ForYouSection } from '#lib/foryou.ts';
+	import { localDay, type TodaySection } from '#lib/today.ts';
 
-	let sections = $state<ForYouSection[]>([]);
+	let sections = $state<TodaySection[]>([]);
 	let date = $state('');
 	let loaded = $state(false);
 	let failed = $state<string | null>(null);
 
 	async function load() {
 		const today = localDay(new Date());
-		const res = await api<{ date: string; sections: ForYouSection[] }>(`/api/for-you?date=${today}`);
+		const res = await api<{ date: string; sections: TodaySection[] }>(`/api/today?date=${today}`);
 		sections = res.sections;
 		date = res.date;
 		loaded = true;
@@ -38,7 +38,7 @@
 	const monthDay = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'long' });
 	const KIND = { day: '', years: '', person: 'Person', trip: 'Trip', collection: 'Collection' };
 
-	function about(s: ForYouSection): string {
+	function about(s: TodaySection): string {
 		if (s.kind === 'day') return `${monthDay.format(day(s.from!))} in earlier years`;
 		const dates = s.from && s.to ? (s.from === s.to ? long.format(day(s.from)) : medium.formatRange(day(s.from), day(s.to))) : '';
 		return [KIND[s.kind], dates].filter(Boolean).join(' · ');
@@ -47,7 +47,7 @@
 </script>
 
 <div class="head">
-	<h1>For You</h1>
+	<h1>Today</h1>
 	{#if date}<span class="muted">{long.format(day(date))}</span>{/if}
 </div>
 {#if failed}<p class="error">{failed}</p>{/if}

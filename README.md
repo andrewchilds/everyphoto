@@ -6,11 +6,11 @@ This app was made so I can finally see, search and explore every photo I've ever
 
 The pictures below are from a demo library of public-domain photos from Wikimedia Commons.
 
-### "For You" page
+### Today page
 
 New slideshows picked every day to keep an element of surprise.
 
-![The For You page](docs/screenshots/foryou.jpg)
+![The Today page](docs/screenshots/today.jpg)
 
 ### Photos grid
 

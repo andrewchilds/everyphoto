@@ -36,7 +36,7 @@ There is no test suite. Verify changes by running the app and exercising the API
 - The README's pictures in `docs/screenshots/` are made by `node shots.mjs` in
   `~/Projects/everyphoto-demo/scripts`, from the demo library, its saved index and cached map
   tiles, on a server of its own on port 5198. Run it again after a change to how the Photos, Map,
-  Collections, People or For You page looks.
+  Collections, People or Today page looks.
 - **`dist/Everyphoto.app` opens the user's real data too**, and on port 41734. To try a build, give
   it a scratch directory and stop it by the PID you started:
   `EVERYPHOTO_DATA=/some/scratch/dir dist/Everyphoto.app/Contents/MacOS/Everyphoto`, or
@@ -98,7 +98,7 @@ There is no test suite. Verify changes by running the app and exercising the API
   of 5,000 people or more, built by `scripts/build-places.mjs`, imported with `?raw` so it is part
   of the server bundle). Nothing about trips may call a network geocoder. On the Photos page a trip
   is suggested in the search box as a tag with a negative id and type `trip`.
-- For You (`/for-you`, `src/lib/server/foryou.ts`, `Slideshow.svelte`) is a set of slideshows picked
+- Today (`/today`, `src/lib/server/today.ts`, `Slideshow.svelte`) is a set of slideshows picked
   for a day: photos from 1, 3, 5 and 10 years ago (the week around the day when the day itself has
   fewer than `THIN_DAY`), from this day in the years those don't show, and one named person, one
   trip and one collection. Nothing is stored. Every pick is a hash of the date and an id, so a day
