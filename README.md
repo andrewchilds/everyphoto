@@ -45,7 +45,19 @@ you were away, and names each one after where you went ("Lisbon & Porto 2012").
 
 ## Install
 
-Requires macOS on Apple silicon, Xcode command line tools, Node 24+ and pnpm.
+Requires macOS 14 or later on Apple silicon.
+
+### Download the app
+
+1. Download `Everyphoto-<version>.dmg` from the
+   [latest release](https://github.com/andrewchilds/everyphoto/releases/latest).
+2. Open it and drag Everyphoto to Applications.
+
+The app is signed and notarized, and has everything it needs inside it.
+
+### Run from source
+
+Also requires Xcode command line tools, Node 24+ and pnpm.
 
 ```sh
 pnpm install
@@ -53,11 +65,12 @@ pnpm setup      # one-time: builds the photo analyser and downloads the face mod
 pnpm start      # serves on http://127.0.0.1:41733
 ```
 
+`pnpm build:app` makes `dist/Everyphoto.app` from the source.
+
+### First run
+
 Add your photo folders on the Library page. Indexing runs gently in the background by default;
 the same page can speed it up or pause it.
-
-`pnpm build:app` makes `dist/Everyphoto.app`, the same thing as a Mac app that needs none of the
-above installed.
 
 ## Dropbox
 
