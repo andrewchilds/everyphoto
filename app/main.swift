@@ -159,6 +159,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     private var server: Server?
     /// The page the web view shows: the server's, or a dev server's.
     private var home: URL!
+    private var appearanceObservation: NSKeyValueObservation?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.mainMenu = makeMenu()
@@ -179,6 +180,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         window.minSize = NSSize(width: 640, height: 480)
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
+        // A black title bar: the window's background shows through it, and the dark appearance
+        // makes the title and buttons light. The web view keeps following the system's
+        // appearance, so the page's light and dark themes still work.
+        window.titlebarAppearsTransparent = true
+        window.backgroundColor = .black
+        window.appearance = NSAppearance(named: .darkAqua)
+        webView.appearance = NSApp.effectiveAppearance
+        appearanceObservation = NSApp.observe(\.effectiveAppearance) { [weak self] app, _ in
+            self?.webView.appearance = app.effectiveAppearance
+        }
         window.contentView = webView
         window.center()
         window.setFrameAutosaveName("main")
