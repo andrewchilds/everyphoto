@@ -68,7 +68,7 @@
 		{#if count > 1}<span class="n">{current + 1} / {count}</span>{/if}
 	</div>
 	{#if href}
-		<a class="open" href="{href}&view=slideshow&photo={photos[current].id}" aria-label="Open {label} as a slideshow from this photo"></a>
+		<a class="open" href="{href}{href.includes('?') ? '&' : '?'}view=slideshow&photo={photos[current].id}" aria-label="Open {label} as a slideshow from this photo"></a>
 	{/if}
 	{#if count > 1}
 		<button class="nav prev" type="button" aria-label="Previous photo" onclick={() => show(before, true)}><ChevronLeft size={20} /></button>

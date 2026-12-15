@@ -6,6 +6,7 @@ import { isVideo, VIDEO_EXTENSIONS } from '../video';
 
 export type PhotoFilter = {
 	tags: number[];
+	not?: number[]; // without any of these tags
 	from?: string; // inclusive, 'YYYY-MM-DD'
 	to?: string; // inclusive, 'YYYY-MM-DD'
 	q?: string; // full-text search over recognised text
@@ -19,11 +20,14 @@ export function parseFilter(params: URLSearchParams): PhotoFilter {
 	const date = (v: string | null) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
 	const collection = Number(params.get('collection'));
 	const trip = Number(params.get('trip'));
-	return {
-		tags: (params.get('tags') ?? '')
+	const ids = (v: string | null) =>
+		(v ?? '')
 			.split(',')
 			.map(Number)
-			.filter((n) => Number.isInteger(n) && n > 0),
+			.filter((n) => Number.isInteger(n) && n > 0);
+	return {
+		tags: ids(params.get('tags')),
+		not: ids(params.get('not')),
 		from: date(params.get('from')),
 		to: date(params.get('to')),
 		q: params.get('q')?.trim() || undefined,
@@ -47,6 +51,10 @@ function where(filter: PhotoFilter): { sql: string; args: (string | number)[] } 
 	const args: (string | number)[] = [];
 	for (const tag of filter.tags) {
 		clauses.push('EXISTS (SELECT 1 FROM photo_tags pt WHERE pt.photo_id = p.id AND pt.tag_id = ?)');
+		args.push(tag);
+	}
+	for (const tag of filter.not ?? []) {
+		clauses.push('NOT EXISTS (SELECT 1 FROM photo_tags pt WHERE pt.photo_id = p.id AND pt.tag_id = ?)');
 		args.push(tag);
 	}
 	if (filter.collection) {

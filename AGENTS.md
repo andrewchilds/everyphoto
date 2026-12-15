@@ -61,7 +61,7 @@ There is no test suite. Verify changes by running the app and exercising the API
   `db.ts` (schema, SQL functions) or the worker loop need a server restart to take effect.
 - Schema changes: add an idempotent migration in `open()` in `db.ts` (see the `lat`/`lon`
   columns). Existing databases must keep working; backfill in the worker if needed.
-- Photo filter state lives in the URL (`tags`, `range`, `from`, `to`, `q`, `geo`, `collection`, `trip`, `day`). Add new
+- Photo filter state lives in the URL (`tags`, `not`, `range`, `from`, `to`, `q`, `geo`, `collection`, `trip`, `day`). Add new
   filters to `parseFilter` and `where` in `query.ts` so photos, facets and map queries all honour
   them.
 - The Photos page is virtualised. `/api/photos/timeline` returns one character per matching photo
@@ -86,6 +86,11 @@ There is no test suite. Verify changes by running the app and exercising the API
   starts it on that photo: `load` finds the photo's index from `/api/photos/ids` and takes the
   parameter off the URL.
 - `?day=MM-DD` filters to photos taken on that day of any year, shown as a date chip.
+- `?not=3,4` leaves out photos with any of those tags. A tag's chip in the search box turns it round
+  when clicked, and "-dog" or "-person:eli" typed there suggests tags to leave out; words starting
+  with "-" are never searched as text. The search box also suggests "On this day" and "Starred",
+  as tags with ids below any trip's, and the Tags page lists those two above the tags (people are
+  on the People page only).
 - `taken_at` is local wall-clock text (`YYYY-MM-DDTHH:MM:SS`), compared as a string.
 - A selection on the Photos page is a set of photo ids, which can include photos that aren't
   loaded: shift-click and "Select all" get ids from `/api/photos/ids`. Bulk actions post the ids
@@ -114,8 +119,8 @@ There is no test suite. Verify changes by running the app and exercising the API
   is suggested in the search box as a tag with a negative id and type `trip`.
 - Today (`/today`, `src/lib/server/today.ts`, `Slideshow.svelte`) is a set of slideshows picked
   for a day: photos from 1, 3, 5 and 10 years ago (the week around the day when the day itself has
-  fewer than `THIN_DAY`), from this day in the years those don't show, and one named person, one
-  trip and one collection. Nothing is stored. Every pick is a hash of the date and an id, so a day
+  fewer than `THIN_DAY`), from this day in the years those don't show, one named person, one
+  trip and one collection, and Random, a handful from the whole library. Nothing is stored. Every pick is a hash of the date and an id, so a day
   gives the same answer each time it is asked and a new photo changes at most one pick; keep it
   free of `Math.random()` and the clock. The browser sends its own date as `?date=`. Videos are
   left out. The page counts a `tick` up every `HOLD` ms and each slideshow moves on `STAGGER` ms

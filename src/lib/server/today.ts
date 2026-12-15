@@ -62,8 +62,9 @@ const span = (from: string, to: string) => [`${from}T00:00:00`, `${to}T23:59:59`
 
 /**
  * The slideshows for a day ('YYYY-MM-DD'), which are the same whenever that day they are asked
- * for: photos from one, three, five and ten years ago, from this day in the other years, and one
- * person, one trip and one collection. Those with nothing to show are left out.
+ * for: photos from one, three, five and ten years ago, from this day in the other years, one
+ * person, one trip and one collection, and a handful from the whole library. Those with nothing
+ * to show are left out.
  */
 export function todayFor(date: string): TodaySection[] {
 	const [year, month, day] = date.split('-').map(Number);
@@ -125,6 +126,8 @@ export function todayFor(date: string): TodaySection[] {
 		);
 		out.push({ key: 'collection', kind: 'collection', title: collection.name, href: `/?collection=${collection.id}`, ...found });
 	}
+
+	out.push({ key: 'random', kind: 'random', title: 'Random', href: '/', ...slides(seed('random'), '1') });
 
 	return out.filter((s) => s.photos.length > 0);
 }

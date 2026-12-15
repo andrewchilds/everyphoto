@@ -9,6 +9,7 @@
 	import { api, parseGeo, rangeDates, formatDate, TAG_TYPES, type Geo, type Photo, type Tag } from '#lib/client.ts';
 	import { COLORS } from '#lib/colors.ts';
 	import { STARRED, type Collection } from '#lib/collections.ts';
+	import { localDay } from '#lib/today.ts';
 	import { tripDates, type Trip } from '#lib/trips.ts';
 	import CollectionMenu from '#lib/components/CollectionMenu.svelte';
 	import Dropdown from '#lib/components/Dropdown.svelte';
@@ -19,13 +20,17 @@
 	import { indexing, refreshStatus } from '#lib/status.svelte.ts';
 	import { buildLayout, groupMonths, locate, rowAt, rowsBetween, rowTop, GAP, GROUPINGS, HEAD, type Grouping, type TimelineMonth } from '#lib/timeline.ts';
 
-	// Filter state lives in the URL: ?tags=1,2&range=12m&from=&to=&q=&geo=lat,lon,km&collection=3&trip=4&day=MM-DD
+	// Filter state lives in the URL: ?tags=1,2&not=3&range=12m&from=&to=&q=&geo=lat,lon,km&collection=3&trip=4&day=MM-DD
 	// ?view= picks what shows the results: the photo grid when it is absent, `slideshow`, or `faces`
 	// for the face grid, which only applies while the filter has exactly one person. With the
 	// slideshow, ?photo=<id> is the photo to start on; it is taken off the URL once that is found.
 	let params = $derived(page.url.searchParams);
 	let selectedIds = $derived(
 		(params.get('tags') ?? '').split(',').map(Number).filter((n) => n > 0)
+	);
+	// Tags the photos must not have.
+	let excludedIds = $derived(
+		(params.get('not') ?? '').split(',').map(Number).filter((n) => n > 0)
 	);
 	let range = $derived(params.get('range') ?? 'all');
 	let from = $derived(params.get('from') ?? '');
@@ -66,6 +71,7 @@
 
 	let tagById = $derived(new Map(allTags.map((t) => [t.id, t])));
 	let selected = $derived(selectedIds.map((id) => tagById.get(id)).filter((t) => t != null));
+	let excluded = $derived(excludedIds.map((id) => tagById.get(id)).filter((t) => t != null));
 	let collection = $derived(collections.find((c) => c.id === collectionId));
 	let trip = $derived(trips.find((t) => t.id === tripId));
 	let people = $derived(selected.filter((t) => t.type === 'person'));
@@ -90,6 +96,7 @@
 		const p = new URLSearchParams();
 		if (withGeo && geo) p.set('geo', `${geo.lat},${geo.lon},${geo.km}`);
 		if (selectedIds.length) p.set('tags', selectedIds.join(','));
+		if (excludedIds.length) p.set('not', excludedIds.join(','));
 		if (collectionId) p.set('collection', String(collectionId));
 		if (tripId) p.set('trip', String(tripId));
 		if (onDay) p.set('day', onDay);
@@ -484,7 +491,12 @@
 	// --- search box: free text and tags in one input ---
 	// Words are searched as text (debounced, kept in ?q=). Picking a suggestion turns the words it
 	// matched into a tag chip. A trailing "person:eli" is only ever a tag lookup, never text.
-	// Trips are suggested alongside the tags, as "trip:Lisbon 2012"; picking one sets ?trip=.
+	// Trips are suggested alongside the tags, as "trip:Lisbon 2012"; picking one sets ?trip=. So are
+	// "date:On this day" and "collection:Starred". A "-" in front ("-dog", "-person:eli") asks for
+	// photos without the tag, and is never searched as text.
+	const ON_THIS_DAY = -1e9;
+	const STARRED_TAG = ON_THIS_DAY - 1;
+	const SUGGESTED = [...TAG_TYPES, 'trip', 'date', 'collection'];
 	let input = $state('');
 	let pickerOpen = $state(false);
 	let highlight = $state(-1);
@@ -504,27 +516,37 @@
 	let parsed = $derived.by(() => {
 		const words = input.trim().split(/\s+/).filter(Boolean);
 		const typedAt = words.findLastIndex((w) => {
-			const prefix = w.match(/^([a-z]+):/i)?.[1].toLowerCase();
-			return prefix != null && [...TAG_TYPES, 'trip'].some((t) => t.startsWith(prefix));
+			const prefix = w.match(/^-?([a-z]+):/i)?.[1].toLowerCase();
+			return prefix != null && SUGGESTED.some((t) => t.startsWith(prefix));
 		});
-		if (typedAt < 0) return { words, text: words.join(' '), typed: null };
+		const plain = (list: string[]) => list.filter((w) => !w.startsWith('-')).join(' ');
+		if (typedAt < 0) return { words, text: plain(words), typed: null };
 		const [type, ...rest] = words.slice(typedAt).join(' ').toLowerCase().split(':');
-		return { words, text: words.slice(0, typedAt).join(' '), typed: { type, needle: rest.join(':').trim() } };
+		return {
+			words,
+			text: plain(words.slice(0, typedAt)),
+			typed: { type: type.replace(/^-/, ''), needle: rest.join(':').trim(), not: type.startsWith('-') }
+		};
 	});
 
 	/** Tag matches, each with the text that stays in the input if it is picked. */
 	let suggestions = $derived.by(() => {
 		const { words, text, typed } = parsed;
-		const out: { tag: Tag; rest: string; len: number; needle: string }[] = [];
-		// A trip stands in the list as a tag with a negative id; `pick` tells them apart by type.
+		const out: { tag: Tag; rest: string; len: number; needle: string; not: boolean }[] = [];
+		// What isn't a tag stands in the list as one with a negative id (a trip's is its own, negated);
+		// `pick` tells them apart. Only tags can be asked for with "-".
 		const available = [
-			...allTags.filter((t) => !selectedIds.includes(t.id)),
+			...allTags.filter((t) => !selectedIds.includes(t.id) && !excludedIds.includes(t.id)),
 			...trips.filter((t) => t.id !== tripId).map((t): Tag => ({ id: -t.id, type: 'trip', name: t.name, auto: 0, count: t.count }))
 		];
+		if (!onDay) available.push({ id: ON_THIS_DAY, type: 'date', name: 'On this day', auto: 0, count: -1 });
+		if (collectionId !== STARRED)
+			available.push({ id: STARRED_TAG, type: 'collection', name: 'Starred', auto: 0, count: collections.find((c) => c.id === STARRED)?.count ?? -1 });
 		if (typed) {
 			for (const tag of available) {
+				if (typed.not && tag.id < 0) continue;
 				if (tag.type.startsWith(typed.type) && tag.name.toLowerCase().includes(typed.needle))
-					out.push({ tag, rest: text, len: 0, needle: typed.needle });
+					out.push({ tag, rest: text, len: 0, needle: typed.needle, not: typed.not });
 			}
 		} else {
 			// Match the longest run of trailing words, so "hello golden ret" finds "golden retriever".
@@ -532,9 +554,10 @@
 			for (const tag of available) {
 				const name = tag.name.toLowerCase();
 				for (let len = Math.min(lower.length, 4); len > 0; len--) {
-					const needle = lower.slice(-len).join(' ');
-					if (!name.includes(needle)) continue;
-					out.push({ tag, rest: words.slice(0, -len).join(' '), len, needle });
+					const not = lower[lower.length - len].startsWith('-');
+					const needle = lower.slice(-len).join(' ').replace(/^-/, '');
+					if (!needle || (not && tag.id < 0) || !name.includes(needle)) continue;
+					out.push({ tag, rest: words.slice(0, -len).join(' '), len, needle, not });
 					break;
 				}
 			}
@@ -553,7 +576,7 @@
 	function onInput() {
 		pickerOpen = true;
 		// Enter searches text unless the user is explicitly typing a tag ("person:eli").
-		highlight = parsed.typed ? 0 : -1;
+		highlight = parsed.typed || suggestions[0]?.not ? 0 : -1;
 		clearTimeout(qTimer);
 		qTimer = setTimeout(commitText, 300);
 	}
@@ -562,8 +585,12 @@
 		clearTimeout(qTimer);
 		input = s.rest;
 		syncedQ = s.rest;
-		if (s.tag.type === 'trip') setParams({ trip: String(-s.tag.id), q: s.rest || null });
-		else setParams({ tags: [...selectedIds, s.tag.id].join(','), q: s.rest || null });
+		const q = s.rest || null;
+		if (s.tag.type === 'trip') setParams({ trip: String(-s.tag.id), q });
+		else if (s.tag.id === ON_THIS_DAY) setParams({ day: localDay(new Date()).slice(5), q });
+		else if (s.tag.id === STARRED_TAG) setParams({ collection: String(STARRED), q });
+		else if (s.not) setParams({ not: [...excludedIds, s.tag.id].join(','), q });
+		else setParams({ tags: [...selectedIds, s.tag.id].join(','), q });
 		highlight = -1;
 		pickerOpen = false;
 	}
@@ -572,7 +599,17 @@
 		setParams({ tags: [...selectedIds, id].join(',') });
 	}
 	function removeTag(id: number) {
-		setParams({ tags: selectedIds.filter((t) => t !== id).join(',') || null });
+		setParams({
+			tags: selectedIds.filter((t) => t !== id).join(',') || null,
+			not: excludedIds.filter((t) => t !== id).join(',') || null
+		});
+	}
+	/** Turn a tag in the filter round: photos without it, or photos with it. */
+	function negateTag(id: number, not: boolean) {
+		const tags = selectedIds.filter((t) => t !== id);
+		const nots = excludedIds.filter((t) => t !== id);
+		(not ? nots : tags).push(id);
+		setParams({ tags: tags.join(',') || null, not: nots.join(',') || null });
 	}
 	function toggleTag(id: number) {
 		if (selectedIds.includes(id)) removeTag(id);
@@ -599,6 +636,7 @@
 			// Remove the last chip, in the order they are shown.
 			if (range !== 'all') setRange('all');
 			else if (geo) applyGeo(null);
+			else if (excludedIds.length) removeTag(excludedIds[excludedIds.length - 1]);
 			else if (selectedIds.length) removeTag(selectedIds[selectedIds.length - 1]);
 			else if (onDay) setParams({ day: null });
 			else if (tripId) setParams({ trip: null });
@@ -644,7 +682,7 @@
 		setParams({ range: dates.from || dates.to ? 'custom' : null, from: dates.from || null, to: dates.to || null });
 	}
 
-	let hasFilter = $derived(selectedIds.length > 0 || range !== 'all' || q !== '' || geo != null || collectionId != null || tripId != null || onDay != null);
+	let hasFilter = $derived(selectedIds.length > 0 || excludedIds.length > 0 || range !== 'all' || q !== '' || geo != null || collectionId != null || tripId != null || onDay != null);
 	// Colours have their own menu, so they stay out of the facet strip.
 	let visibleFacets = $derived(
 		facets.filter((t) => t.type !== 'color' && !selectedIds.includes(t.id)).slice(0, 24)
@@ -882,7 +920,10 @@
 			<TagChip tag={{ type: 'date', name: onDayLabel }} onremove={() => setParams({ day: null })} />
 		{/if}
 		{#each selected as tag (tag.id)}
-			<TagChip {tag} count={false} onremove={() => removeTag(tag.id)} />
+			<TagChip {tag} count={false} title="With this tag. Click for photos without it." onclick={() => negateTag(tag.id, true)} onremove={() => removeTag(tag.id)} />
+		{/each}
+		{#each excluded as tag (tag.id)}
+			<TagChip {tag} negated count={false} title="Without this tag. Click for photos with it." onclick={() => negateTag(tag.id, false)} onremove={() => removeTag(tag.id)} />
 		{/each}
 		{#if geo}
 			<TagChip
@@ -897,7 +938,7 @@
 		<div class="picker">
 			<input
 				type="text"
-				placeholder={selected.length || geo || collectionId || tripId || onDay || range !== 'all' ? 'Add text or a tag…' : 'Search text or tags, e.g. receipt person:Eliot'}
+				placeholder={selected.length || excluded.length || geo || collectionId || tripId || onDay || range !== 'all' ? 'Add text or a tag…' : 'Search text or tags, e.g. receipt person:Eliot -screenshot'}
 				aria-label="Search by text and tag"
 				autocomplete="off"
 				bind:value={input}
@@ -916,8 +957,9 @@
 						<li>
 							<button type="button" class:active={i === highlight} onmousedown={(e) => e.preventDefault()} onclick={() => pick(s)}>
 								<span class="swatch {s.tag.type}" style:background={s.tag.type === 'color' ? COLORS[s.tag.name] : undefined}></span>
+								{#if s.not}<span class="not">not</span>{/if}
 								<span class="muted">{s.tag.type}:</span>{s.tag.name}
-								<span class="muted n">{s.tag.count.toLocaleString()}</span>
+								{#if s.tag.count >= 0}<span class="muted n">{s.tag.count.toLocaleString()}</span>{/if}
 							</button>
 						</li>
 					{/each}
@@ -1311,26 +1353,29 @@
 		background: var(--surface);
 		border: 1px solid var(--line);
 		border-radius: 8px;
-		padding: 2px 6px;
+		padding: 4px 8px;
 		min-width: 0;
+		font-size: 18px;
 	}
+	.tagbox :global(.chip) { font-size: 16px; }
 	.dated { display: inline-flex; max-width: 100%; }
 	/* Every control in the bar is the same height as a one-line search box. */
-	.tagbox, .filters :global(.btn) { box-sizing: border-box; min-height: 34px; }
+	.tagbox, .filters :global(.btn) { box-sizing: border-box; min-height: 48px; }
+	.filters :global(.btn) { padding-inline: 16px; font-size: 16px; }
 	.filters :global(.btn) { white-space: nowrap; }
 	.filters .btn.active { border-color: var(--accent); }
 	.picker { position: relative; flex: 1 1 120px; min-width: 0; display: flex; align-items: center; }
-	.picker input { border: 0; background: none; flex: 1; min-width: 0; box-sizing: border-box; padding: 4px; }
+	.picker input { border: 0; background: none; flex: 1; min-width: 0; box-sizing: border-box; padding: 6px; }
 	.clear {
 		flex: none;
-		width: 22px;
-		height: 22px;
+		width: 28px;
+		height: 28px;
 		padding: 0;
 		border: 0;
 		border-radius: 50%;
 		background: none;
 		color: var(--muted);
-		font-size: 16px;
+		font-size: 20px;
 		line-height: 1;
 		cursor: pointer;
 	}
@@ -1345,7 +1390,8 @@
 		margin: 0;
 		padding: 4px;
 		list-style: none;
-		min-width: 280px;
+		min-width: 340px;
+		font-size: 16px;
 		background: var(--surface);
 		border: 1px solid var(--line);
 		border-radius: 8px;
@@ -1365,11 +1411,14 @@
 	}
 	.suggestions button.active, .suggestions button:hover { background: var(--hover); }
 	.suggestions .n { margin-left: auto; font-variant-numeric: tabular-nums; }
+	.suggestions .not { color: var(--danger); font-weight: 600; }
 	.swatch { width: 8px; height: 8px; border-radius: 2px; background: var(--object); }
 	.swatch.person { background: var(--person); }
 	.swatch.theme { background: var(--theme); }
 	.swatch.text { background: var(--text-tag); }
 	.swatch.trip { background: var(--trip); }
+	.swatch.date { background: var(--muted); }
+	.swatch.collection { background: var(--star); }
 	.swatch.color { box-shadow: 0 0 0 1px var(--line); }
 	.menu { display: flex; flex-direction: column; min-width: 200px; }
 	.menu button {

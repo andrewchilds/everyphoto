@@ -36,7 +36,7 @@
 	const long = new Intl.DateTimeFormat(undefined, { dateStyle: 'long' });
 	const medium = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 	const monthDay = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'long' });
-	const KIND = { day: '', years: '', person: 'Person', trip: 'Trip', collection: 'Collection' };
+	const KIND = { day: '', years: '', person: 'Person', trip: 'Trip', collection: 'Collection', random: 'From the whole library' };
 
 	function about(s: TodaySection): string {
 		if (s.kind === 'day') return `${monthDay.format(day(s.from!))} in earlier years`;
@@ -53,7 +53,7 @@
 {#if failed}<p class="error">{failed}</p>{/if}
 
 {#if loaded && !sections.length}
-	<p class="muted">Nothing for today yet. Slideshows appear here once photos are indexed: from this day in earlier years, and of a person you have named, a trip and a collection.</p>
+	<p class="muted">Nothing for today yet. Slideshows appear here once photos are indexed: from this day in earlier years, and of a person you have named, a trip and a collection, and a random handful.</p>
 {/if}
 
 <!-- Keyed by the day too, so a new day's slideshows start from their first photo. -->

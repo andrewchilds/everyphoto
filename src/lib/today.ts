@@ -5,7 +5,7 @@
  */
 export type TodaySection = {
 	key: string;
-	kind: 'day' | 'years' | 'person' | 'trip' | 'collection';
+	kind: 'day' | 'years' | 'person' | 'trip' | 'collection' | 'random';
 	title: string;
 	from?: string;
 	to?: string;

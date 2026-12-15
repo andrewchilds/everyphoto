@@ -1,29 +1,39 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { api, TAG_TYPES, type Tag } from '#lib/client.ts';
+	import { STARRED, type Collection } from '#lib/collections.ts';
 	import TagChip from '#lib/components/TagChip.svelte';
+	import { localDay } from '#lib/today.ts';
 
 	let tags = $state<Tag[]>([]);
 	let loaded = $state(false);
 	let search = $state('');
-	let showUnnamed = $state(false);
+	// Filters that aren't tags but are used like them: this day in every year, and Starred.
+	const day = localDay(new Date()).slice(5);
+	let onThisDay = $state<number>();
+	let starred = $state<number>();
 
 	onMount(async () => {
+		void api<{ ids: number[] }>(`/api/photos/ids?day=${day}`).then((res) => (onThisDay = res.ids.length));
+		void api<{ collections: Collection[] }>('/api/collections').then(
+			(res) => (starred = res.collections.find((c) => c.id === STARRED)?.count)
+		);
 		tags = (await api<{ tags: Tag[] }>('/api/tags')).tags;
 		loaded = true;
 	});
 
 	let needle = $derived(search.trim().toLowerCase());
-	let unnamedCount = $derived(tags.filter((t) => t.type === 'person' && t.auto).length);
+	let special = $derived(
+		[
+			{ tag: { type: 'date', name: 'On this day', count: onThisDay }, href: `/?day=${day}` },
+			{ tag: { type: 'collection', name: 'Starred', count: starred }, href: `/?collection=${STARRED}` }
+		].filter((s) => !needle || s.tag.name.toLowerCase().includes(needle))
+	);
+	// People have a page of their own.
 	let groups = $derived(
-		TAG_TYPES.map((type) => ({
+		TAG_TYPES.filter((type) => type !== 'person').map((type) => ({
 			type,
-			tags: tags.filter(
-				(t) =>
-					t.type === type &&
-					(showUnnamed || !t.auto) &&
-					(!needle || t.name.toLowerCase().includes(needle))
-			)
+			tags: tags.filter((t) => t.type === type && (!needle || t.name.toLowerCase().includes(needle)))
 		}))
 	);
 </script>
@@ -33,20 +43,21 @@
 	<input type="search" placeholder="Find a tag" aria-label="Find a tag" bind:value={search} />
 </div>
 
+{#if special.length}
+	<div class="tags special">
+		{#each special as s (s.href)}
+			<TagChip tag={s.tag} href={s.href} />
+		{/each}
+	</div>
+{/if}
+
 {#if loaded && tags.length === 0}
 	<p class="muted">No tags yet. They appear as photos are analysed.</p>
 {/if}
 
 {#each groups as group}
-	{#if group.tags.length || (group.type === 'person' && unnamedCount)}
+	{#if group.tags.length}
 		<h2>{group.type} <span class="muted">{group.tags.length}</span></h2>
-		{#if group.type === 'person' && unnamedCount}
-			<p class="muted note">
-				{unnamedCount} unnamed {unnamedCount === 1 ? 'person' : 'people'} detected.
-				<a href="/people">Name them</a> or
-				<label><input type="checkbox" bind:checked={showUnnamed} /> show them here</label>
-			</p>
-		{/if}
 		<div class="tags">
 			{#each group.tags as tag (tag.id)}
 				<TagChip {tag} href="/?tags={tag.id}" />
@@ -59,7 +70,6 @@
 	.head { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
 	.head h1 { margin: 0; }
 	.tags { display: flex; flex-wrap: wrap; gap: 6px; }
-	.note { margin: 0 0 8px; }
-	.note a { color: var(--accent); }
+	.special { margin-top: 16px; }
 	h2 .muted { font-weight: 400; margin-left: 4px; }
 </style>

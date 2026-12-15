@@ -7,31 +7,36 @@
 		href,
 		onclick,
 		onremove,
-		count = true
+		count = true,
+		negated = false,
+		title
 	}: {
 		tag: Pick<Tag, 'type' | 'name'> & { count?: number };
 		href?: string;
 		onclick?: () => void;
 		onremove?: () => void;
 		count?: boolean;
+		/** The filter is for photos without this tag. */
+		negated?: boolean;
+		title?: string;
 	} = $props();
 </script>
 
 {#snippet body()}
-	<span class="dot" style:background={tag.type === 'color' ? COLORS[tag.name] : undefined}></span><span class="type">{tag.type}</span><span class="name">{tag.name}</span>
+	{#if negated}<span class="not">not</span>{/if}<span class="dot" style:background={tag.type === 'color' ? COLORS[tag.name] : undefined}></span><span class="type">{tag.type}</span><span class="name">{tag.name}</span>
 	{#if count && tag.count != null}<span class="count">{tag.count.toLocaleString()}</span>{/if}
 {/snippet}
 
-<span class="chip {tag.type}">
+<span class="chip {tag.type}" class:negated>
 	{#if href}
-		<a class="main" {href}>{@render body()}</a>
+		<a class="main" {href} {title}>{@render body()}</a>
 	{:else if onclick}
-		<button class="main" type="button" {onclick}>{@render body()}</button>
+		<button class="main" type="button" {title} {onclick}>{@render body()}</button>
 	{:else}
-		<span class="main">{@render body()}</span>
+		<span class="main" {title}>{@render body()}</span>
 	{/if}
 	{#if onremove}
-		<button class="remove" type="button" aria-label="Remove {tag.type}:{tag.name}" onclick={onremove}>×</button>
+		<button class="remove" type="button" aria-label="Remove {negated ? 'not ' : ''}{tag.type}:{tag.name}" onclick={onremove}>×</button>
 	{/if}
 </span>
 
@@ -72,9 +77,11 @@
 	a.main, button.main { cursor: pointer; }
 	a.main:hover, button.main:hover { background: var(--hover); }
 	.dot { align-self: center; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
-	.type { color: var(--muted); font-size: 12px; }
+	.type { color: var(--muted); font-size: 0.86em; }
+	.negated { border-style: dashed; }
+	.not { color: var(--danger); font-weight: 600; font-size: 0.86em; }
 	.name { overflow: hidden; text-overflow: ellipsis; }
-	.count { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 13px; }
+	.count { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 0.93em; }
 	.remove {
 		border: 0;
 		border-left: 1px solid var(--line);
