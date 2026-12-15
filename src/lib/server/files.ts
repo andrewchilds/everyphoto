@@ -1,6 +1,8 @@
 import { error } from '@sveltejs/kit';
 import { execFile } from 'node:child_process';
-import { readFile } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { readFile, stat } from 'node:fs/promises';
+import { Readable } from 'node:stream';
 
 const TYPES: Record<string, string> = {
 	jpg: 'image/jpeg',
@@ -58,4 +60,26 @@ export async function serveFile(path: string, type: string, cache = 'private, ma
 	return new Response(new Uint8Array(data), {
 		headers: { 'content-type': type, 'cache-control': cache }
 	});
+}
+
+/** Serve a file as a stream, or the part of it a `Range` header asks for, which is how a browser plays a video. */
+export async function serveRange(request: Request, path: string, type: string) {
+	const size = await stat(path).then((s) => s.size, () => error(404, 'File not available'));
+	const headers: Record<string, string> = { 'content-type': type, 'accept-ranges': 'bytes', 'cache-control': 'private, max-age=3600' };
+	const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get('range') ?? '');
+	let start = 0;
+	let end = size - 1;
+	if (range && (range[1] || range[2])) {
+		if (range[1]) {
+			start = Number(range[1]);
+			if (range[2]) end = Math.min(Number(range[2]), size - 1);
+		} else {
+			start = Math.max(0, size - Number(range[2]));
+		}
+		if (start > end) return new Response(null, { status: 416, headers: { 'content-range': `bytes */${size}` } });
+		headers['content-range'] = `bytes ${start}-${end}/${size}`;
+	}
+	headers['content-length'] = String(end - start + 1);
+	const body = size ? (Readable.toWeb(createReadStream(path, { start, end })) as ReadableStream) : null;
+	return new Response(body, { status: headers['content-range'] ? 206 : 200, headers });
 }

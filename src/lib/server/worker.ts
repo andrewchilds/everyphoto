@@ -7,6 +7,7 @@ import { opendir, stat } from 'node:fs/promises';
 import { extname, join, basename } from 'node:path';
 import { createInterface } from 'node:readline';
 import { db, DOWNLOAD_DIR, FACE_DIR, getSetting, PREVIEW_DIR, setSetting, tagId, THUMB_DIR } from './db';
+import { prunePreviews, recompressDerived } from './derived';
 import { download, DropboxError, dropboxConnected, dropboxFolder, pruneOriginals } from './dropbox';
 import { assignPerson, embed, faceModelAvailable, invalidateCentroids, toBlob } from './faces';
 import { moveToTrash } from './files';
@@ -130,8 +131,11 @@ class Worker {
 		void this.loop();
 		void this.scanAll();
 		pruneOriginals();
+		prunePreviews();
+		void recompressDerived().catch((e) => console.error('[recompress]', e));
 		setInterval(() => {
 			pruneOriginals();
+			prunePreviews();
 			void this.scanAll();
 		}, RESCAN_INTERVAL_MS).unref();
 	}

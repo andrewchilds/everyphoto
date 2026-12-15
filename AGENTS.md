@@ -139,7 +139,18 @@ There is no test suite. Verify changes by running the app and exercising the API
   apart by extension (`isVideo`, and `IS_VIDEO` in `query.ts` for SQL). A job with `video: true`
   has the helper write the frame one second in as the thumbnail and as the preview in `PREVIEW_DIR`, and
   return only size, date and position: no tags, faces, text, colours or feature print. The image
-  endpoint serves that preview, since nothing but the helper can read a frame.
+  endpoint serves that preview, since nothing but the helper can read a frame. The shelf plays a
+  video from `/api/photos/<id>/video`: the file itself with range requests (`serveRange`), or for an
+  online-only one with Dropbox connected a redirect to a temporary Dropbox link (`temporaryLink`),
+  so the browser streams it and nothing is downloaded. `playable` in the photo's detail says which
+  videos have either.
+- Derived files are kept small (`src/lib/server/derived.ts`). Thumbnails are JPEGs at quality 0.5
+  and video stills at 0.6; the qualities are in both `derived.ts` and `helper/main.swift`, so keep
+  them in sync. `recompressDerived` rewrites older, heavier files once per data directory with
+  `sips`, recorded in `settings`. Previews of photos (the JPEG copies of HEIC and the like) are
+  deleted a day after they were made by `prunePreviews`, which runs with the rescan; video stills
+  stay, since making one again for an online-only video means downloading the video. The Library
+  page shows the size of the data directory from `/api/storage`.
 - The macOS app is `app/main.swift`, a window with a `WKWebView`, compiled with `swiftc` like the
   helper; there is no Xcode project. `scripts/build-app.sh` puts the bundle together: the
   adapter-node build (written into the bundle through `EVERYPHOTO_BUILD_OUT`, never to `build/`),

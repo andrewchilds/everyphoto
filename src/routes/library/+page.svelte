@@ -19,6 +19,19 @@
 	let code = $state('');
 	let dropboxFailed = $state<string | null>(null);
 
+	let indexBytes = $state<number | null>(null);
+
+	async function loadStorage() {
+		indexBytes = (await api<{ bytes: number }>('/api/storage')).bytes;
+	}
+
+	/** A size in the decimal units Finder uses. */
+	function size(bytes: number) {
+		if (bytes >= 1e9) return `${(bytes / 1e9).toFixed(bytes >= 1e10 ? 0 : 1)} GB`;
+		if (bytes >= 1e6) return `${Math.round(bytes / 1e6)} MB`;
+		return `${Math.round(bytes / 1e3)} KB`;
+	}
+
 	async function load() {
 		({ roots, dataDir } = await api<{ roots: Root[]; dataDir: string }>('/api/roots'));
 		dropbox = await api<Dropbox>('/api/dropbox');
@@ -53,8 +66,13 @@
 	}
 	onMount(() => {
 		void load();
+		void loadStorage();
 		const t = setInterval(load, 5000);
-		return () => clearInterval(t);
+		const u = setInterval(loadStorage, 60_000);
+		return () => {
+			clearInterval(t);
+			clearInterval(u);
+		};
 	});
 
 	async function add(e: SubmitEvent) {
@@ -87,7 +105,7 @@
 	<h2>Folders</h2>
 	<p class="muted">
 		Folders are scanned recursively and only ever read, unless you delete a photo's file yourself. Thumbnails, tags and the database live in
-		<code>{dataDir}</code>.
+		<code>{dataDir}</code>{#if indexBytes != null}, which takes {size(indexBytes)} on disk{/if}.
 	</p>
 	{#if roots.length}
 		<ul class="roots">

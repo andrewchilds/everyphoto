@@ -28,6 +28,10 @@ import Vision
 
 let workingMaxPixel = 2560
 let thumbMaxPixel = 320
+// JPEG quality of thumbnails and of the stills of videos. Keep in sync with THUMB_QUALITY and
+// STILL_QUALITY in src/lib/server/derived.ts.
+let thumbQuality = 0.5
+let stillQuality = 0.6
 let faceSize = 112
 let minFacePixels: CGFloat = 48
 
@@ -278,9 +282,9 @@ func analyseVideo(path: String, job: [String: Any]) async throws -> [String: Any
     if frame == nil { frame = try? await generator.image(at: .zero).image }
     guard let image = frame else { throw Failure(message: "cannot read a frame from the video") }
     if let thumbPath = job["thumb"] as? String, let thumb = scaled(image, maxPixel: thumbMaxPixel) {
-        writeJPEG(thumb, to: thumbPath, quality: 0.7)
+        writeJPEG(thumb, to: thumbPath, quality: thumbQuality)
     }
-    if let previewPath = job["preview"] as? String { writeJPEG(image, to: previewPath, quality: 0.85) }
+    if let previewPath = job["preview"] as? String { writeJPEG(image, to: previewPath, quality: stillQuality) }
 
     // The frame may have been scaled down; the track has the real size, before rotation.
     var width = image.width, height = image.height
@@ -383,7 +387,7 @@ func analyse(_ job: [String: Any]) throws -> [String: Any] {
 
     let thumb = scaled(image, maxPixel: thumbMaxPixel)
     if let thumbPath = job["thumb"] as? String, let thumb = thumb {
-        writeJPEG(thumb, to: thumbPath, quality: 0.7)
+        writeJPEG(thumb, to: thumbPath, quality: thumbQuality)
     }
 
     let classify = VNClassifyImageRequest()

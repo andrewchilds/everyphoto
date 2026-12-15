@@ -41,6 +41,8 @@
 	let failed = $state<string | null>(null);
 	let photoId = $derived(photo.id);
 	let zoomed = $state(false);
+	// The video on show could not be loaded or decoded, so its still is shown instead.
+	let unplayable = $state(false);
 	// Starred has its own button; the rest are listed, with a menu of the ones the photo isn't in.
 	let inCollections = $derived(detail?.collections.filter((c) => c.id !== STARRED) ?? []);
 	let otherCollections = $derived(collections.filter((c) => c.id !== STARRED && !inCollections.some((i) => i.id === c.id)));
@@ -62,6 +64,7 @@
 		detail = null;
 		failed = null;
 		confirming = null;
+		unplayable = false;
 		void load(photoId);
 	});
 
@@ -71,6 +74,8 @@
 	}
 
 	function onkey(e: KeyboardEvent) {
+		// A video with the focus has the arrow keys for itself, to seek.
+		if ((e.target as HTMLElement).tagName === 'VIDEO' && e.key !== 'Escape') return;
 		if ((e.target as HTMLElement).tagName === 'INPUT') {
 			if (e.key === 'Escape') (e.target as HTMLElement).blur();
 			return;
@@ -159,27 +164,46 @@
 		<button class="btn icon" type="button" aria-label="Close" onclick={onclose}>×</button>
 	</div>
 
-	<!-- The thumbnail fills in behind the full image while it loads. -->
-	<button
-		class="photo"
-		type="button"
-		aria-label="View full screen"
-		style:aspect-ratio={photo.width && photo.height ? `${photo.width} / ${photo.height}` : '4 / 3'}
-		style:background-image="url(/api/photos/{photo.id}/thumb)"
-		onclick={() => (zoomed = true)}
-	>
+	{#if photo.video && detail?.playable && !unplayable}
+		<!-- A video plays in place, from its still; nothing is fetched until it is started. -->
 		{#key photo.id}
-			<img src="/api/photos/{photo.id}/image" alt="Photo from {formatDate(photo.taken_at)}" />
+			<!-- svelte-ignore a11y_media_has_caption -->
+			<video
+				class="photo"
+				controls
+				playsinline
+				preload="none"
+				poster="/api/photos/{photo.id}/image"
+				src="/api/photos/{photo.id}/video"
+				aria-label="Video from {formatDate(photo.taken_at)}"
+				style:aspect-ratio={photo.width && photo.height ? `${photo.width} / ${photo.height}` : '4 / 3'}
+				onerror={() => (unplayable = true)}
+			></video>
 		{/key}
-	</button>
+	{:else}
+		<!-- The thumbnail fills in behind the full image while it loads. -->
+		<button
+			class="photo"
+			type="button"
+			aria-label="View full screen"
+			style:aspect-ratio={photo.width && photo.height ? `${photo.width} / ${photo.height}` : '4 / 3'}
+			style:background-image="url(/api/photos/{photo.id}/thumb)"
+			onclick={() => (zoomed = true)}
+		>
+			{#key photo.id}
+				<img src="/api/photos/{photo.id}/image" alt="Photo from {formatDate(photo.taken_at)}" />
+			{/key}
+		</button>
+	{/if}
 
 	<div class="details">
 		{#if failed}<p class="error">{failed}</p>{/if}
 		{#if detail}
 			<p class="path">{detail.path}</p>
 			<p class="muted meta">
-				{#if photo.video}Video, showing a still · {/if}{detail.width} × {detail.height}{#if detail.size} · {size(detail.size)}{/if}
+				{#if photo.video}{(detail.playable && !unplayable ? 'Video' : unplayable ? 'Video that could not be played, showing a still' : 'Video, showing a still') + ' · '}{/if}{detail.width} × {detail.height}{#if detail.size}{' · ' + size(detail.size)}{/if}
 				{#if detail.from_dropbox}· <span title="The file is not on this Mac, so the original is fetched from Dropbox and kept for a day.">online-only, from Dropbox</span>
+				{:else if detail.online_only && detail.playable}· <span title="The file is not on this Mac, so the video is played from Dropbox.">online-only, played from Dropbox</span>
 				{:else if detail.online_only}· <span title="The file is not on this Mac, so this is the copy Everyphoto kept. Download it in Dropbox to see the original.">online-only, showing a cached copy</span>{/if}
 				{#if detail.taken_src !== 'exif'}· date from {detail.taken_src === 'name' ? 'filename' : 'file modified time'}{/if}
 			</p>
@@ -343,6 +367,7 @@
 		background: var(--hover) center / contain no-repeat;
 		cursor: zoom-in;
 	}
+	video.photo { background-color: #0c0c0d; cursor: auto; object-fit: contain; }
 	.photo img { display: block; width: 100%; height: 100%; object-fit: contain; }
 	.details { padding: 4px 16px 20px; }
 	.zoom {

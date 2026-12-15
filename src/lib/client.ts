@@ -17,6 +17,8 @@ export type PhotoDetail = Photo & {
 	size: number;
 	online_only: number;
 	from_dropbox: boolean;
+	/** A video whose file can be played: it is on this Mac, or Dropbox can stream it. */
+	playable: boolean;
 	text: string;
 	tags: (Tag & { confidence: number })[];
 	faces: Face[];

@@ -5,3 +5,8 @@ export function isVideo(path: string): boolean {
 	const lower = path.toLowerCase();
 	return VIDEO_EXTENSIONS.some((ext) => lower.endsWith(ext));
 }
+
+/** The media type a video is served with. */
+export function videoType(path: string): string {
+	return path.toLowerCase().endsWith('.mov') ? 'video/quicktime' : 'video/mp4';
+}

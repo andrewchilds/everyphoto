@@ -289,7 +289,9 @@ export function photoDetail(id: number) {
 		.all(id);
 	// Online-only, and shown by fetching the original from Dropbox.
 	const from_dropbox = !!photo.online_only && !isVideo(photo.path) && dropboxConnected() && inDropbox(photo.path);
-	return { ...photo, from_dropbox, tags, faces, text: text ?? '', collections };
+	// A video can be played from its file, or from Dropbox when the file is online-only.
+	const playable = isVideo(photo.path) && (!photo.online_only || (dropboxConnected() && inDropbox(photo.path)));
+	return { ...photo, from_dropbox, playable, tags, faces, text: text ?? '', collections };
 }
 
 export function listPeople() {

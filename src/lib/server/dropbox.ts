@@ -208,6 +208,47 @@ export async function download(localPath: string, dest: string, signal?: AbortSi
 	}
 }
 
+// --- videos to play ------------------------------------------------------------
+
+const LINK_MAX_AGE_MS = 3 * 60 * 60 * 1000;
+const links = new Map<string, { url: string; at: number }>();
+
+/**
+ * A link to a file in the Dropbox folder that a browser can play from, range requests and all,
+ * without the file being downloaded here. Dropbox keeps one working for four hours.
+ */
+export async function temporaryLink(localPath: string): Promise<string> {
+	const folder = dropboxFolder();
+	if (!folder || !localPath.startsWith(folder + '/')) throw new DropboxError('Not in the Dropbox folder.', true);
+	const known = links.get(localPath);
+	if (known && Date.now() - known.at < LINK_MAX_AGE_MS) return known.url;
+	for (let attempt = 0; ; attempt++) {
+		const token = await accessToken();
+		let res: Response;
+		try {
+			res = await fetch(`${API}/2/files/get_temporary_link`, {
+				method: 'POST',
+				headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+				body: JSON.stringify({ path: localPath.slice(folder.length) }),
+				signal: AbortSignal.timeout(30_000)
+			});
+		} catch {
+			throw new DropboxError('Could not reach Dropbox.');
+		}
+		if (res.status === 401 && attempt === 0) {
+			access = null;
+			continue;
+		}
+		const body = (await res.json().catch(() => ({}))) as { link?: string; error_summary?: string };
+		if (!res.ok || !body.link) {
+			throw new DropboxError(`Dropbox could not provide the file (${body.error_summary ?? res.status}).`, res.status === 409);
+		}
+		if (links.size > 500) links.clear();
+		links.set(localPath, { url: body.link, at: Date.now() });
+		return body.link;
+	}
+}
+
 // --- originals to look at ------------------------------------------------------
 
 const fetching = new Map<number, Promise<string>>();
