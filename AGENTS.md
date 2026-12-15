@@ -2,7 +2,7 @@
 
 Everyphoto is a local, single-user macOS app: SvelteKit 3 (Svelte 5 runes, TypeScript) with
 better-sqlite3, a Swift CLI helper using Apple Vision, and ONNX Runtime for face embeddings.
-See `README.md` for features and layout.
+See `README.md` for features.
 
 ## Commands
 
@@ -36,7 +36,7 @@ There is no test suite. Verify changes by running the app and exercising the API
 - The README's pictures in `docs/screenshots/` are made by `node shots.mjs` in
   `~/Projects/everyphoto-demo/scripts`, from the demo library, its saved index and cached map
   tiles, on a server of its own on port 5198. Run it again after a change to how the Photos, Map,
-  Collections or People page looks.
+  Collections, People or For You page looks.
 - **`dist/Everyphoto.app` opens the user's real data too**, and on port 41734. To try a build, give
   it a scratch directory and stop it by the PID you started:
   `EVERYPHOTO_DATA=/some/scratch/dir dist/Everyphoto.app/Contents/MacOS/Everyphoto`, or
