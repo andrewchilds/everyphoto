@@ -123,10 +123,9 @@ There is no test suite. Verify changes by running the app and exercising the API
   Trips page lists them at the bottom with "Show again". The Trips page has two views, kept in
   `localStorage`: the cards, and a timeline (`TripTimeline.svelte`) with a row for each year and
   each trip a block from its first day to its last, in a colour made from its id, holding frames
-  that each fade through up to `SLIDES` of its photos with a CSS animation, one frame changing
-  `STAGGER` after the one before. The blocks are laid out in pixels from the row's width, short
+  that each show one of its photos. The blocks are laid out in pixels from the row's width, short
   trips widened to one frame (`TILE`) and moved apart. Every trip's name is under its block, on the first line down with room for it,
-  its width measured on a canvas; keep `SLIDES`, `HOLD`, `FRAME`, `LINE` and `EDGE` there in sync
+  its width measured on a canvas; keep `FRAME`, `LINE` and `EDGE` there in sync
   with its CSS.
 - Today (`/today`, `src/lib/server/today.ts`, `Slideshow.svelte`) is a set of slideshows picked
   for a day: photos from 1, 3, 5 and 10 years ago (the week around the day when the day itself has
