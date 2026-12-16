@@ -1,13 +1,14 @@
 import { error, json } from '@sveltejs/kit';
-import { renameTrip } from '#lib/server/trips.ts';
+import { hideTrip, renameTrip } from '#lib/server/trips.ts';
 import type { RequestHandler } from './$types';
 
 // { name } renames the trip; an empty name gives it back the one it was given.
+// { hidden } takes it off the list of trips, or puts it back.
 export const POST: RequestHandler = async ({ params, request }) => {
-	const { name } = (await request.json()) as { name?: unknown };
+	const { name, hidden } = (await request.json()) as { name?: unknown; hidden?: unknown };
 	let found: boolean;
 	try {
-		found = renameTrip(Number(params.id), typeof name === 'string' ? name : '');
+		found = typeof hidden === 'boolean' ? hideTrip(Number(params.id), hidden) : renameTrip(Number(params.id), typeof name === 'string' ? name : '');
 	} catch (e) {
 		error(400, (e as Error).message);
 	}

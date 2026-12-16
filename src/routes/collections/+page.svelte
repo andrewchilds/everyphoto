@@ -8,7 +8,10 @@
 	let collections = $state<Collection[]>([]);
 	let loaded = $state(false);
 	let failed = $state<string | null>(null);
+	let dialog: HTMLDialogElement;
 	let newName = $state('');
+	let createFailed = $state<string | null>(null);
+	let creating = $state(false);
 	async function load() {
 		collections = (await api<{ collections: Collection[] }>('/api/collections')).collections;
 		loaded = true;
@@ -26,15 +29,31 @@
 		await load();
 	}
 
-	function create(e: SubmitEvent) {
+	/** Create the collection named in the dialog; a failure is shown there and the dialog stays open. */
+	async function create(e: SubmitEvent) {
 		e.preventDefault();
 		const name = newName.trim();
-		if (!name) return;
+		if (!name || creating) return;
 		if (collections.some((c) => c.name.toLowerCase() === name.toLowerCase())) {
-			failed = `There is already a collection called "${name}"`;
+			createFailed = `There is already a collection called "${name}"`;
 			return;
 		}
-		void change(() => api('/api/collections', { name }).then(() => (newName = '')));
+		creating = true;
+		createFailed = null;
+		try {
+			await api('/api/collections', { name });
+			dialog.close();
+			await load();
+		} catch (e) {
+			createFailed = (e as Error).message;
+		} finally {
+			creating = false;
+		}
+	}
+
+	function closed() {
+		newName = '';
+		createFailed = null;
 	}
 
 	function rename(c: Collection, name: string) {
@@ -44,15 +63,22 @@
 
 <div class="head">
 	<h1>Collections</h1>
-	<form onsubmit={create}>
-		<input type="text" placeholder="New collection" aria-label="Name for a new collection" autocomplete="off" maxlength="100" bind:value={newName} />
-		<button class="btn" type="submit" disabled={!newName.trim()}>Create</button>
-	</form>
+	<button class="btn" type="button" onclick={() => dialog.showModal()}>New collection</button>
 </div>
-<p class="muted intro">
-	Groups of photos you put together. To add photos, open one and use Add to collection, or select several on the
-	Photos page. The star on a photo puts it in Starred. Rename or delete a collection from the menu beside its name.
-</p>
+
+<!-- A click on the backdrop lands on the dialog itself, since the form fills it. -->
+<dialog bind:this={dialog} onclose={closed} onclick={(e) => e.target === dialog && dialog.close()} aria-labelledby="new-title">
+	<form onsubmit={create}>
+		<h2 id="new-title">New collection</h2>
+		<!-- svelte-ignore a11y_autofocus -->
+		<input type="text" placeholder="Name" aria-label="Name" autocomplete="off" maxlength="100" autofocus bind:value={newName} oninput={() => (createFailed = null)} />
+		{#if createFailed}<p class="error">{createFailed}</p>{/if}
+		<div class="actions">
+			<button class="btn" type="button" onclick={() => dialog.close()}>Cancel</button>
+			<button class="btn primary" type="submit" disabled={!newName.trim() || creating}>Create</button>
+		</div>
+	</form>
+</dialog>
 {#if failed}<p class="error">{failed}</p>{/if}
 
 {#if loaded}
@@ -89,10 +115,15 @@
 {/if}
 
 <style>
-	.head { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+	.head { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
 	.head h1 { margin: 0; }
-	.head form { display: flex; gap: 8px; }
-	.intro { max-width: 70ch; }
+	dialog { width: min(400px, calc(100vw - 32px)); padding: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--fg); }
+	dialog::backdrop { background: rgb(0 0 0 / 0.5); }
+	dialog form { display: grid; gap: 12px; padding: 16px; }
+	dialog h2 { margin: 0; font-size: 17px; text-transform: none; }
+	dialog .error { margin: 0; font-size: 13px; }
+	.actions { display: flex; justify-content: flex-end; gap: 8px; }
+	.primary { border-color: var(--accent); color: var(--accent); }
 	.cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 16px; }
 	.card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px; display: grid; gap: 8px; align-content: start; }
 	.covers { display: grid; grid-template-columns: repeat(2, 1fr); gap: 3px; grid-auto-rows: minmax(0, 1fr); aspect-ratio: 3 / 2; border-radius: 4px; overflow: hidden; background: var(--hover); }

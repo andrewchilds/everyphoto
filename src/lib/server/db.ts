@@ -118,7 +118,8 @@ function open(): Database.Database {
 			end_at TEXT NOT NULL,
 			name TEXT NOT NULL,               -- the name it was given, like 'Lisbon 2012'
 			custom_name TEXT,                 -- the user's name for it, if they gave it one
-			places TEXT NOT NULL DEFAULT '[]' -- JSON array of the towns it stopped in
+			places TEXT NOT NULL DEFAULT '[]', -- JSON array of the towns it stopped in
+			hidden INTEGER NOT NULL DEFAULT 0 -- 1 once the user has said it is not a trip
 		);
 
 		-- Vision feature prints, for finding photos that look alike: unit-length float32 vectors.
@@ -176,6 +177,12 @@ function open(): Database.Database {
 	const tagCols = (db.prepare('PRAGMA table_info(photo_tags)').all() as { name: string }[]).map((c) => c.name);
 	if (!tagCols.includes('manual')) {
 		db.exec('ALTER TABLE photo_tags ADD COLUMN manual INTEGER NOT NULL DEFAULT 0');
+	}
+
+	// Trips the user has said are not trips.
+	const tripCols = (db.prepare('PRAGMA table_info(trips)').all() as { name: string }[]).map((c) => c.name);
+	if (!tripCols.includes('hidden')) {
+		db.exec('ALTER TABLE trips ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0');
 	}
 
 	// Great-circle distance in km.

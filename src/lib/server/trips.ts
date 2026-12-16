@@ -261,12 +261,12 @@ function findTrips(): { trips: Found[]; homes: string[] } {
 	};
 }
 
-type Row = { id: number; start_at: string; end_at: string; name: string; custom_name: string | null; places: string };
+type Row = { id: number; start_at: string; end_at: string; name: string; custom_name: string | null; places: string; hidden: number };
 
 /**
  * Bring the trips table up to date with the photos, if they have changed since it was made.
- * A trip that overlaps one already in the table takes over its row, so the ids in links and the
- * names the user has given survive photos being added.
+ * A trip that overlaps one already in the table takes over its row, so the ids in links, the
+ * names the user has given and the trips they have hidden survive photos being added.
  */
 function refreshTrips() {
 	const signature = [
@@ -304,14 +304,19 @@ function refreshTrips() {
 
 const IN_TRIP = "FROM photos WHERE status = 'done' AND taken_at BETWEEN ? AND ?";
 
-/** Every trip, latest first, with its photo count and the ids of `covers` photos from across it. */
-export function listTrips(covers = 4): Trip[] {
+/**
+ * The trips, latest first, each with its photo count and the ids of up to `covers` photos from
+ * across it, in the order they were taken. Without `hidden`, the ones the user has said are not
+ * trips are left out; with it, only those are given.
+ */
+export function listTrips(covers = 4, hidden = false): Trip[] {
 	refreshTrips();
-	const rows = db.prepare('SELECT * FROM trips ORDER BY start_at DESC').all() as Row[];
+	const rows = db.prepare('SELECT * FROM trips WHERE hidden = ? ORDER BY start_at DESC').all(hidden ? 1 : 0) as Row[];
 	const count = db.prepare(`SELECT COUNT(*) ${IN_TRIP}`).pluck();
-	const cover = db.prepare(`SELECT id ${IN_TRIP} ORDER BY taken_at, id LIMIT 1 OFFSET ?`).pluck();
+	const all = db.prepare(`SELECT id ${IN_TRIP} ORDER BY taken_at, id`).pluck();
 	return rows.map((r) => {
-		const n = count.get(r.start_at, r.end_at) as number;
+		const ids = covers ? (all.all(r.start_at, r.end_at) as number[]) : [];
+		const n = covers ? ids.length : (count.get(r.start_at, r.end_at) as number);
 		const shown = Math.min(covers, n);
 		return {
 			id: r.id,
@@ -321,7 +326,7 @@ export function listTrips(covers = 4): Trip[] {
 			end_at: r.end_at,
 			places: JSON.parse(r.places) as string[],
 			count: n,
-			covers: Array.from({ length: shown }, (_, i) => cover.get(r.start_at, r.end_at, Math.floor(((i + 0.5) * n) / shown)) as number)
+			covers: Array.from({ length: shown }, (_, i) => ids[Math.floor(((i + 0.5) * n) / shown)])
 		};
 	});
 }
@@ -341,4 +346,9 @@ export function renameTrip(id: number, raw: string): boolean {
 	const name = raw.trim();
 	if (name.length > 100) throw new Error('Trip name is too long');
 	return db.prepare('UPDATE trips SET custom_name = ? WHERE id = ?').run(name || null, id).changes > 0;
+}
+
+/** Take a trip the user says is not one off the list, or put it back. */
+export function hideTrip(id: number, hidden: boolean): boolean {
+	return db.prepare('UPDATE trips SET hidden = ? WHERE id = ?').run(hidden ? 1 : 0, id).changes > 0;
 }

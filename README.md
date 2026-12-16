@@ -41,7 +41,8 @@ look like the ones already in a collection.
 ### Trips
 
 Everyphoto works out where home is from where your photos keep coming back to, finds the times
-you were away, and names each one after where you went ("Lisbon & Porto 2012").
+you were away, and names each one after where you went ("Lisbon & Porto 2012"). See them as
+cards or on a timeline with a row for each year, and take the ones that weren't trips off the list.
 
 ## Install
 

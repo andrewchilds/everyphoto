@@ -116,7 +116,14 @@ There is no test suite. Verify changes by running the app and exercising the API
   `custom_name`. Names come from `places.ts`, a reverse geocoder over `places.tsv` (GeoNames towns
   of 5,000 people or more, built by `scripts/build-places.mjs`, imported with `?raw` so it is part
   of the server bundle). Nothing about trips may call a network geocoder. On the Photos page a trip
-  is suggested in the search box as a tag with a negative id and type `trip`.
+  is suggested in the search box as a tag with a negative id and type `trip`. "Not a trip" in a
+  card's menu sets `trips.hidden`, which a recomputed trip keeps with the row: `listTrips` leaves
+  hidden trips out (so the search box and Today do too), `?trip=<id>` still works for one, and the
+  Trips page lists them at the bottom with "Show again". The Trips page has two views, kept in
+  `localStorage`: the cards, and a timeline (`TripTimeline.svelte`) with a row for each year and
+  each trip a block of small thumbnails from its first day to its last, in a colour made from its
+  id. The blocks are laid out in pixels from the row's width, short trips widened to one thumbnail
+  and moved apart; keep `TILE`, `ROWS` and `FRAME` there in sync with its CSS.
 - Today (`/today`, `src/lib/server/today.ts`, `Slideshow.svelte`) is a set of slideshows picked
   for a day: photos from 1, 3, 5 and 10 years ago (the week around the day when the day itself has
   fewer than `THIN_DAY`), from this day in the years those don't show, one named person, one

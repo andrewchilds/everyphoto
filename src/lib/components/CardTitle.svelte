@@ -16,6 +16,7 @@
 		onrename,
 		reset,
 		onreset,
+		actions = [],
 		ondelete,
 		deleteHint
 	}: {
@@ -35,6 +36,8 @@
 		/** A menu item that undoes a rename, and what it does. */
 		reset?: string;
 		onreset?: () => void;
+		/** More menu items, after those. */
+		actions?: { label: string; hint?: string; run: () => void }[];
 		/** Deleting asks for a second click in the menu. */
 		ondelete?: () => void;
 		deleteHint?: string;
@@ -77,6 +80,9 @@
 						{#if reset && onreset}
 							<button type="button" onclick={() => (close(), onreset())}>{reset}</button>
 						{/if}
+						{#each actions as action (action.label)}
+							<button type="button" title={action.hint} onclick={() => (close(), action.run())}>{action.label}</button>
+						{/each}
 						{#if ondelete}
 							{#if confirming}
 								<button class="danger" type="button" use:focus onclick={() => (close(), ondelete())}>Confirm delete</button>
