@@ -23,6 +23,8 @@ export type PhotoDetail = Photo & {
 	tags: (Tag & { confidence: number })[];
 	faces: Face[];
 	collections: { id: number; name: string }[];
+	/** The trip it was taken on, if any. */
+	trip: { id: number; name: string } | null;
 };
 export type Status = {
 	counts: { pending: number; done: number; error: number; offline: number; removed: number; doneOnlineOnly: number };

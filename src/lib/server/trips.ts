@@ -341,6 +341,15 @@ export function tripSpan(id: number): { start_at: string; end_at: string } | und
 	return db.prepare('SELECT start_at, end_at FROM trips WHERE id = ?').get(id) as { start_at: string; end_at: string } | undefined;
 }
 
+/** The trip a photo taken at `taken_at` was taken on, unless the user has said it is not a trip. */
+export function tripAt(taken_at: string): { id: number; name: string } | null {
+	refreshTrips();
+	const trip = db
+		.prepare('SELECT id, COALESCE(custom_name, name) name FROM trips WHERE hidden = 0 AND ? BETWEEN start_at AND end_at')
+		.get(taken_at) as { id: number; name: string } | undefined;
+	return trip ?? null;
+}
+
 /** Give a trip a name of the user's, or with an empty one go back to the name it was given. */
 export function renameTrip(id: number, raw: string): boolean {
 	const name = raw.trim();

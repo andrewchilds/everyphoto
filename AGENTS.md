@@ -116,7 +116,8 @@ There is no test suite. Verify changes by running the app and exercising the API
   `custom_name`. Names come from `places.ts`, a reverse geocoder over `places.tsv` (GeoNames towns
   of 5,000 people or more, built by `scripts/build-places.mjs`, imported with `?raw` so it is part
   of the server bundle). Nothing about trips may call a network geocoder. On the Photos page a trip
-  is suggested in the search box as a tag with a negative id and type `trip`. "Not a trip" in a
+  is suggested in the search box as a tag with a negative id and type `trip`. The shelf's See also
+  links to the trip a photo was taken on (`tripAt`, `trip` in the photo's detail). "Not a trip" in a
   card's menu sets `trips.hidden`, which a recomputed trip keeps with the row: `listTrips` leaves
   hidden trips out (so the search box and Today do too), `?trip=<id>` still works for one, and the
   Trips page lists them at the bottom with "Show again". The Trips page has two views, kept in

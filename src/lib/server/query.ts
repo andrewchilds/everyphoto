@@ -1,7 +1,7 @@
 import { db } from './db';
 import { STARRED } from '../collections';
 import { dropboxConnected, inDropbox } from './dropbox';
-import { tripSpan } from './trips';
+import { tripAt, tripSpan } from './trips';
 import { isVideo, VIDEO_EXTENSIONS } from '../video';
 
 export type PhotoFilter = {
@@ -305,7 +305,7 @@ export function photoDetail(id: number) {
 	const from_dropbox = !!photo.online_only && !isVideo(photo.path) && dropboxConnected() && inDropbox(photo.path);
 	// A video can be played from its file, or from Dropbox when the file is online-only.
 	const playable = isVideo(photo.path) && (!photo.online_only || (dropboxConnected() && inDropbox(photo.path)));
-	return { ...photo, from_dropbox, playable, tags, faces, text: text ?? '', collections };
+	return { ...photo, from_dropbox, playable, tags, faces, text: text ?? '', collections, trip: tripAt(photo.taken_at) };
 }
 
 export function listPeople() {

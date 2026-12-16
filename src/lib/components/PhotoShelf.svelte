@@ -231,6 +231,9 @@
 
 			<h2>See also</h2>
 			<div class="also">
+				{#if detail.trip}
+					<a href="/?trip={detail.trip.id}" onclick={onclose}>Photos from {detail.trip.name}</a>
+				{/if}
 				{#if detail.lat != null && detail.lon != null}
 					<a href="/?geo={detail.lat.toFixed(5)},{detail.lon.toFixed(5)},1" title="Within 1 km of {detail.lat.toFixed(4)}, {detail.lon.toFixed(4)}" onclick={onclose}>Photos from nearby</a>
 				{/if}
