@@ -19,6 +19,11 @@ in the picture, or by words that appear in it, such as a sign or a receipt. You 
 
 ![The Photos page](docs/screenshots/photos.jpg)
 
+Click a photo to open its panel: the photo, the people and tags found in it, and links to the trip
+it was taken on, photos from nearby or the same day, and photos that look like it.
+
+![A photo's panel open on the Photos page](docs/screenshots/shelf.jpg)
+
 ### Map
 
 Photos pile up around where they were taken. Zooming in creates more piles. Click on a pile to see all of the photos from that pile on the Photos page.

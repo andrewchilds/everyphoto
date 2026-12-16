@@ -24,9 +24,12 @@
 		return (x >>> 0) / 4294967295;
 	}
 
+	// Width and height of a print in a pile, in pixels. Keep in sync with `.pile img` in the CSS.
+	const PRINT = 60;
+
 	function pile(c: Cluster): L.DivIcon {
 		// Oldest at the bottom, newest on top; each print is nudged and rotated a little.
-		const spread = Math.min(10 + c.photos.length * 5, 38);
+		const spread = Math.min(8 + c.photos.length * 4, 32);
 		const prints = [...c.photos]
 			.reverse()
 			.map((id, i, all) => {
@@ -38,7 +41,7 @@
 			})
 			.join('');
 		const badge = c.count > 1 ? `<span class="badge">${c.count.toLocaleString()}</span>` : '';
-		return L.divIcon({ className: 'pile', html: prints + badge, iconSize: [72, 72] });
+		return L.divIcon({ className: 'pile', html: prints + badge, iconSize: [PRINT, PRINT] });
 	}
 
 	onMount(() => {
@@ -113,8 +116,8 @@
 	.map :global(.pile img) {
 		position: absolute;
 		inset: 0;
-		width: 72px;
-		height: 72px;
+		width: 60px;
+		height: 60px;
 		box-sizing: border-box;
 		object-fit: cover;
 		background: #ddd;
