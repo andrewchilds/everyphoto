@@ -45,6 +45,8 @@ Everyphoto works out where home is from where your photos keep coming back to, f
 you were away, and names each one after where you went ("Lisbon & Porto 2012"). See them as
 cards or on a timeline with a row for each year, and take the ones that weren't trips off the list.
 
+![The Trips page](docs/screenshots/trips.jpg)
+
 ## Install
 
 Requires macOS 14 or later on Apple silicon.

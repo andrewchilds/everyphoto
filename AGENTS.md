@@ -36,7 +36,7 @@ There is no test suite. Verify changes by running the app and exercising the API
 - The README's pictures in `docs/screenshots/` are made by `node shots.mjs` in
   `~/Projects/everyphoto-demo/scripts`, from the demo library, its saved index and cached map
   tiles, on a server of its own on port 5198. Run it again after a change to how the Photos, Map,
-  Collections, People or Today page looks.
+  Collections, People, Trips or Today page looks.
 - **`dist/Everyphoto.app` opens the user's real data too**, and on port 41734. To try a build, give
   it a scratch directory and stop it by the PID you started:
   `EVERYPHOTO_DATA=/some/scratch/dir dist/Everyphoto.app/Contents/MacOS/Everyphoto`, or
@@ -124,7 +124,9 @@ There is no test suite. Verify changes by running the app and exercising the API
   `localStorage`: the cards, and a timeline (`TripTimeline.svelte`) with a row for each year and
   each trip a block of small thumbnails from its first day to its last, in a colour made from its
   id. The blocks are laid out in pixels from the row's width, short trips widened to one thumbnail
-  and moved apart; keep `TILE`, `ROWS` and `FRAME` there in sync with its CSS.
+  and moved apart. Every trip's name is under its block, on the first line down with room for it,
+  its width measured on a canvas; keep `TILE`, `ROWS`, `FRAME`, `LINE` and `EDGE` there in sync
+  with its CSS.
 - Today (`/today`, `src/lib/server/today.ts`, `Slideshow.svelte`) is a set of slideshows picked
   for a day: photos from 1, 3, 5 and 10 years ago (the week around the day when the day itself has
   fewer than `THIN_DAY`), from this day in the years those don't show, one named person, one

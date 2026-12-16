@@ -13,13 +13,26 @@
 	const FRAME = 2;
 	/** Kept between two blocks when short trips have to be moved apart. */
 	const GAP = 4;
-	/** A name with less room than this isn't shown; it is still in the block's tooltip. */
-	const MIN_LABEL = 40;
+	/** The height of a line of names, in sync with `.labels a`. */
+	const LINE = 18;
+	/** A name's border and the space between it and the text, in sync with `.labels a`. */
+	const EDGE = 9;
 	const DAY = 86400e3;
 
-	type Block = { trip: Trip; x: number; w: number; cols: number; tiles: number[]; label: { left?: number; right?: number; width: number } | null };
+	type Block = { trip: Trip; x: number; w: number; cols: number; tiles: number[]; label: { text: string; left?: number; right?: number; width: number; line: number } };
 
 	let width = $state(0);
+	let timeline: HTMLElement | undefined = $state();
+
+	/** The width of a name as the labels draw it. */
+	let context: CanvasRenderingContext2D | null | undefined;
+	function textWidth(text: string): number {
+		if (context === undefined && timeline) {
+			context = document.createElement('canvas').getContext('2d');
+			if (context) context.font = `12px ${getComputedStyle(timeline).fontFamily}`;
+		}
+		return context ? context.measureText(text).width : text.length * 7;
+	}
 
 	const dayStart = (iso: string) => Date.parse(`${iso.slice(0, 10)}T00:00:00Z`);
 	/** A colour of the trip's own, the same each time. Neighbouring ids get hues far apart. */
@@ -32,7 +45,7 @@
 	/** `n` of `ids`, spread evenly across them. */
 	const spread = (ids: number[], n: number) => Array.from({ length: n }, (_, i) => ids[Math.floor(((i + 0.5) * ids.length) / n)]);
 
-	function layout(year: number, inYear: Trip[], w: number): Block[] {
+	function layout(year: number, inYear: Trip[], w: number): { blocks: Block[]; lines: number } {
 		const from = Date.UTC(year, 0, 1);
 		const to = Date.UTC(year + 1, 0, 1);
 		const blocks = inYear
@@ -58,19 +71,24 @@
 			blocks[i].x = Math.min(blocks[i].x, limit - blocks[i].w);
 			limit = blocks[i].x - GAP;
 		}
-		return blocks.map((b, i) => {
+		// Every trip has its name under it, starting under its block, or ending under the end of it
+		// when that would run off the edge. A name that would run into the one before goes on the
+		// first line down that has room for it.
+		const ends: number[] = [];
+		const laid = blocks.map((b) => {
 			const rows = Math.min(ROWS, b.ids.length);
 			const cols = rows ? Math.min(Math.max(1, Math.round((b.w - 2 * FRAME) / TILE)), Math.floor(b.ids.length / rows)) : 0;
-			// A name starts under its block and runs to the next one. The last of the year would run
-			// off the edge, so when it is short of room it ends under the end of its block instead.
-			const next = blocks[i + 1];
-			const prev = blocks[i - 1];
-			const last = !next && w - b.x < 160;
-			const nextLast = next && !blocks[i + 2] && w - next.x < 160;
-			const room = last ? b.x + b.w - (prev ? prev.x + prev.w + GAP : 0) : nextLast ? b.w : (next ? next.x - GAP : w) - b.x;
-			const label = room < MIN_LABEL ? null : last ? { right: w - b.x - b.w, width: room } : { left: b.x, width: room };
+			const text = short(b.trip, year);
+			const width = Math.min(Math.ceil(textWidth(text)) + EDGE + 2, w);
+			const end = b.x + width > w;
+			const left = end ? Math.max(b.x + b.w - width, 0) : b.x;
+			let line = ends.findIndex((e) => e + GAP <= left);
+			if (line < 0) line = ends.length;
+			ends[line] = left + width;
+			const label = end ? { text, right: w - left - width, width, line } : { text, left, width, line };
 			return { trip: b.trip, x: b.x, w: b.w, cols, tiles: spread(b.ids, cols * rows), label };
 		});
+		return { blocks: laid, lines: Math.max(ends.length, 1) };
 	}
 
 	// Latest first, as the trips are.
@@ -82,7 +100,7 @@
 				byYear.get(y)!.push(t);
 			}
 		}
-		return [...byYear].sort((a, b) => b[0] - a[0]).map(([year, inYear]) => ({ year, blocks: width ? layout(year, inYear, width) : [] }));
+		return [...byYear].sort((a, b) => b[0] - a[0]).map(([year, inYear]) => ({ year, ...(width ? layout(year, inYear, width) : { blocks: [], lines: 1 }) }));
 	});
 
 	/** The name without the year on the end of it, which the row already gives. */
@@ -90,7 +108,7 @@
 	const tooltip = (t: Trip) => `${t.name}\n${tripDates(t)} · ${t.count.toLocaleString()} ${t.count === 1 ? 'photo' : 'photos'}`;
 </script>
 
-<div class="timeline">
+<div class="timeline" bind:this={timeline}>
 	{#each years as y, i (y.year)}
 		<section class="year" aria-labelledby="trips-{y.year}">
 			<h2 id="trips-{y.year}">{y.year}</h2>
@@ -103,7 +121,7 @@
 	{/each}
 </div>
 
-{#snippet row(y: { year: number; blocks: Block[] })}
+{#snippet row(y: { year: number; blocks: Block[]; lines: number })}
 	<div class="months" aria-hidden="true">
 		{#each MONTHS as m, i (i)}
 			<span style:left="{monthStart(y.year, i) * 100}%">{m}</span>
@@ -123,19 +141,18 @@
 			</a>
 		{/each}
 	</div>
-	<div class="labels">
+	<div class="labels" style:height="{y.lines * LINE}px">
 		{#each y.blocks as b (b.trip.id)}
-			{#if b.label}
-				<a
-					class:end={b.label.right !== undefined}
-					href="/?trip={b.trip.id}"
-					title={tooltip(b.trip)}
-					style:left={b.label.left === undefined ? null : `${b.label.left}px`}
-					style:right={b.label.right === undefined ? null : `${b.label.right}px`}
-					style:max-width="{b.label.width}px"
-					style:--c={colour(b.trip)}
-				>{short(b.trip, y.year)}</a>
-			{/if}
+			<a
+				class:end={b.label.right !== undefined}
+				href="/?trip={b.trip.id}"
+				title={tooltip(b.trip)}
+				style:left={b.label.left === undefined ? null : `${b.label.left}px`}
+				style:right={b.label.right === undefined ? null : `${b.label.right}px`}
+				style:top="{b.label.line * LINE}px"
+				style:max-width="{b.label.width}px"
+				style:--c={colour(b.trip)}
+			>{b.label.text}</a>
 		{/each}
 	</div>
 {/snippet}
@@ -154,8 +171,9 @@
 	.block:hover, .block:focus-visible { filter: brightness(1.12); z-index: 1; }
 	.tiles { display: grid; grid-auto-flow: column; grid-template-rows: repeat(3, 24px); gap: 1px; border-radius: 2px; overflow: hidden; }
 	.tiles img { width: 100%; height: 100%; min-width: 0; object-fit: cover; display: block; }
-	.labels { position: relative; height: 18px; margin-top: 3px; font-size: 12px; }
-	.labels a { position: absolute; top: 0; box-sizing: border-box; padding-left: 6px; border-left: 3px solid var(--c); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 16px; color: inherit; text-decoration: none; }
+	/* A line of names is LINE high, and a name's border and padding are EDGE wide. */
+	.labels { position: relative; margin-top: 3px; font-size: 12px; }
+	.labels a { position: absolute; box-sizing: border-box; padding-left: 6px; border-left: 3px solid var(--c); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 16px; color: inherit; text-decoration: none; }
 	.labels a.end { padding: 0 6px 0 0; border-left: 0; border-right: 3px solid var(--c); }
 	.labels a:hover { text-decoration: underline; }
 </style>
