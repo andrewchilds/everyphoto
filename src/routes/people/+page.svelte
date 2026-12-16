@@ -8,7 +8,7 @@
 	let people = $state<Person[]>([]);
 	let loaded = $state(false);
 	let failed = $state<string | null>(null);
-	let minPhotos = $state(1);
+	let minPhotos = $state(5);
 
 	async function load() {
 		people = (await api<{ people: Person[] }>('/api/people')).people;

@@ -48,6 +48,8 @@ type HelperResult = {
 	faces?: { index: number; bbox: number[]; quality: number; crop: string }[];
 	colors?: Record<string, number>; // share of the image per named colour
 	print?: string; // feature print: base64 float32, unit length
+	wideFaces?: boolean; // the face crops it wrote have room around the face
+	recropped?: number[]; // a facesOnly job: the faces whose crops it wrote again
 };
 
 type PhotoRow = { id: number; path: string };
@@ -89,6 +91,8 @@ class Worker {
 	private scanning = new Set<number>();
 	/** The helper binary predates feature prints and has to be rebuilt before they can be backfilled. */
 	helperOutdated = false;
+	/** The same for face crops with room around the face. */
+	private tightHelper = false;
 	current: string | null = null;
 	lastError: string | null = null;
 	/** The last error that came from Dropbox, so that it can be cleared once Dropbox works again. */
@@ -286,6 +290,11 @@ class Worker {
 		const printBackfill = db.prepare(
 			"SELECT id, path, online_only FROM photos WHERE status = 'done' AND print_scanned = 0 LIMIT 1"
 		);
+		const faceBackfill = db.prepare(
+			"SELECT id, path, online_only FROM photos WHERE status = 'done' AND faces_cropped = 0 LIMIT 1"
+		);
+		const facesOf = db.prepare('SELECT idx, x, y, w, h FROM faces WHERE photo_id = ?');
+		const setFacesCropped = db.prepare('UPDATE photos SET faces_cropped = 1 WHERE id = ?');
 		// Placeholders in the Dropbox folder, which can be fetched through the API instead.
 		const nextRemote = db.prepare(
 			"SELECT id, path FROM photos WHERE status = 'offline' AND substr(path, 1, ?) = ? ORDER BY taken_at DESC, id LIMIT ?"
@@ -353,6 +362,36 @@ class Worker {
 					}
 				}
 				storePrint(unprinted.id, print);
+				continue;
+			}
+			// Face crops from before they had room around the face, cropped again from the photo
+			// itself. One whose file isn't on disk keeps the crop it has.
+			const tight = this.helperOutdated || this.tightHelper
+				? undefined
+				: (faceBackfill.get() as (PhotoRow & { online_only: number }) | undefined);
+			if (tight) {
+				this.current = tight.path;
+				const faces = tight.online_only || !existsSync(tight.path) ? [] : facesOf.all(tight.id);
+				if (faces.length) {
+					try {
+						const r = await this.runHelper(tight, 'facesOnly', {
+							faceDir: FACE_DIR,
+							faces: (faces as { idx: number; x: number; y: number; w: number; h: number }[]).map((f) => ({
+								index: f.idx,
+								bbox: [f.x, f.y, f.w, f.h]
+							}))
+						});
+						if (r.ok && r.recropped === undefined) {
+							// An older helper ignores facesOnly and answers with a full analysis.
+							this.tightHelper = true;
+							this.lastError = 'The helper is out of date: run pnpm build:helper and restart to widen the face crops.';
+							continue;
+						}
+					} catch {
+						this.stopHelper();
+					}
+				}
+				setFacesCropped.run(tight.id);
 				continue;
 			}
 			const photo = next.get() as PhotoRow | undefined;
@@ -527,7 +566,11 @@ class Worker {
 		}
 	}
 
-	private runHelper(photo: PhotoRow, only?: 'metaOnly' | 'colorOnly' | 'printOnly'): Promise<HelperResult> {
+	private runHelper(
+		photo: PhotoRow,
+		only?: 'metaOnly' | 'colorOnly' | 'printOnly' | 'facesOnly',
+		extra?: Record<string, unknown>
+	): Promise<HelperResult> {
 		const child = this.ensureHelper();
 		return new Promise((resolve, reject) => {
 			const timer = setTimeout(() => {
@@ -540,9 +583,10 @@ class Worker {
 			};
 			child.stdin.write(
 				JSON.stringify(
-					// A partial job reads one file and writes nothing, so it gets no paths to write to.
+					// A partial job reads one file and, but for facesOnly, writes nothing, so it gets no
+					// paths to write to.
 					only
-						? { id: photo.id, path: photo.path, [only]: true }
+						? { id: photo.id, path: photo.path, [only]: true, ...extra }
 						: isVideo(photo.path)
 							? // A video: one frame as the thumbnail and the preview, and nothing analysed.
 								{ id: photo.id, path: photo.path, video: true, thumb: join(THUMB_DIR, `${photo.id}.jpg`), preview: join(PREVIEW_DIR, `${photo.id}.jpg`) }
@@ -600,8 +644,17 @@ class Worker {
 				db.prepare("UPDATE photos SET taken_at = ?, taken_src = 'exif' WHERE id = ?").run(r.takenAt, photo.id);
 			}
 			db.prepare(
-				"UPDATE photos SET status = 'done', error = NULL, width = ?, height = ?, lat = ?, lon = ?, geo_scanned = 1, color_scanned = 1, print_scanned = ?, analysed_at = datetime('now') WHERE id = ?"
-			).run(r.width ?? null, r.height ?? null, r.lat ?? null, r.lon ?? null, isVideo(photo.path) ? 1 : 0, photo.id);
+				"UPDATE photos SET status = 'done', error = NULL, width = ?, height = ?, lat = ?, lon = ?, geo_scanned = 1, color_scanned = 1, print_scanned = ?, faces_cropped = ?, analysed_at = datetime('now') WHERE id = ?"
+			).run(
+				r.width ?? null,
+				r.height ?? null,
+				r.lat ?? null,
+				r.lon ?? null,
+				isVideo(photo.path) ? 1 : 0,
+				// An older helper's crops are tight to the face, and are left for the backfill.
+				r.wideFaces || !r.faces?.length ? 1 : 0,
+				photo.id
+			);
 			// Without a print (an older helper, or Vision gave none) it is left for the backfill.
 			// A video gets none, so it never shows up in Find similar.
 			if (r.print) storePrint(photo.id, r.print);

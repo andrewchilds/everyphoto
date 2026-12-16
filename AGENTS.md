@@ -156,6 +156,11 @@ There is no test suite. Verify changes by running the app and exercising the API
   While the Photos page's filter has a person nobody has named (`auto = 1`), a form above the
   grid names them through `/api/people/<id>`; a name that is already somebody's merges the two,
   and the filter follows to the person that is left.
+- A face has two crops, both aligned to the ArcFace template by the helper: the 112px one the
+  face model reads, which is never stored, and the one in `FACE_DIR` that the pages show, the same
+  with `facePad` pixels more on every side. Faces cropped before that (`photos.faces_cropped = 0`)
+  are cropped again by the worker from the photo itself with a `facesOnly` job, which gives Vision
+  the stored boxes; a photo whose file isn't on disk keeps the tight crops.
 - `photos.online_only` is 1 while the file is a zero-byte cloud placeholder. Status `offline`
   means a placeholder that was never analysed; an analysed photo whose file becomes a placeholder
   stays `done` and keeps its stored `size` and `mtime`, so downloading it again doesn't re-analyse

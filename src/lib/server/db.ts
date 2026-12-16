@@ -152,6 +152,16 @@ function open(): Database.Database {
 	}
 	db.exec("CREATE INDEX IF NOT EXISTS photos_print_todo ON photos(id) WHERE print_scanned = 0 AND status = 'done'");
 
+	// Face crops with more of the photo around the face. 0 for photos whose faces were cropped
+	// tight to the face; the worker crops them again.
+	if (!cols.includes('faces_cropped')) {
+		db.exec(`
+			ALTER TABLE photos ADD COLUMN faces_cropped INTEGER NOT NULL DEFAULT 1;
+			UPDATE photos SET faces_cropped = 0 WHERE id IN (SELECT photo_id FROM faces);
+		`);
+	}
+	db.exec("CREATE INDEX IF NOT EXISTS photos_faces_todo ON photos(id) WHERE faces_cropped = 0 AND status = 'done'");
+
 	// Photos whose file has become a cloud placeholder since it was analysed stay in the index,
 	// flagged online_only.
 	if (!cols.includes('online_only')) {

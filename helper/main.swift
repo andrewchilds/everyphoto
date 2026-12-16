@@ -16,6 +16,12 @@
 // "colorOnly": true returns only colors, and one with "printOnly": true only print; for
 // both, the path may be an existing thumbnail.
 //
+// A job with "facesOnly": true writes the face crops again for the faces it is given, as
+// "faces": [{"index": 0, "bbox": [x, y, w, h]}], and returns "recropped": [0, …], the ones it wrote.
+//
+// The crop written to "faceDir" is for showing: the aligned face with facePad pixels more on
+// every side. An analysis that wrote those says "wideFaces": true.
+//
 // Source photos are only ever opened for reading. The only files written are the
 // thumbnail, the preview of a video and face crops, at the paths the caller supplies.
 
@@ -33,6 +39,9 @@ let thumbMaxPixel = 320
 let thumbQuality = 0.5
 let stillQuality = 0.6
 let faceSize = 112
+// Extra pixels on each side of a face crop that is written to disk, which the model's own input
+// is too tight to look at.
+let facePad = 28
 let minFacePixels: CGFloat = 48
 
 // ArcFace alignment template (112x112, y-down).
@@ -127,11 +136,11 @@ func similarity(from src: [CGPoint], to dst: [CGPoint]) -> CGAffineTransform {
     return CGAffineTransform(a: a, b: b, c: -b, d: a, tx: tx, ty: ty)
 }
 
-/// Aligned 112x112 crop: returns (RGB bytes, CGImage).
-func alignedCrop(_ image: CGImage, points: [CGPoint]) -> (Data, CGImage)? {
-    let n = faceSize
+/// The face aligned to the ArcFace template, with `pad` pixels more of the photo on every side.
+func alignedContext(_ image: CGImage, points: [CGPoint], pad: Int) -> CGContext? {
+    let n = faceSize + 2 * pad
     // Template flipped to y-up to match Vision / CoreGraphics coordinates.
-    let dst = arcfaceTemplate.map { CGPoint(x: $0.x, y: CGFloat(n) - $0.y) }
+    let dst = arcfaceTemplate.map { CGPoint(x: $0.x + CGFloat(pad), y: CGFloat(faceSize + pad) - $0.y) }
     let t = similarity(from: points, to: dst)
     guard let ctx = CGContext(data: nil, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4,
                               space: CGColorSpace(name: CGColorSpace.sRGB)!,
@@ -139,7 +148,20 @@ func alignedCrop(_ image: CGImage, points: [CGPoint]) -> (Data, CGImage)? {
     ctx.interpolationQuality = .high
     ctx.concatenate(t)
     ctx.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
-    guard let raw = ctx.data, let out = ctx.makeImage() else { return nil }
+    return ctx
+}
+
+/// The crop of a face that is kept on disk to show it.
+func writeFaceCrop(_ image: CGImage, points: [CGPoint], to path: String) -> Bool {
+    guard let crop = alignedContext(image, points: points, pad: facePad)?.makeImage() else { return false }
+    writeJPEG(crop, to: path, quality: 0.85)
+    return true
+}
+
+/// Aligned 112x112 crop, the input of the face model, as RGB bytes.
+func alignedCrop(_ image: CGImage, points: [CGPoint]) -> Data? {
+    let n = faceSize
+    guard let ctx = alignedContext(image, points: points, pad: 0), let raw = ctx.data else { return nil }
     let rgba = raw.bindMemory(to: UInt8.self, capacity: n * n * 4)
     var rgb = Data(count: n * n * 3)
     rgb.withUnsafeMutableBytes { (p: UnsafeMutableRawBufferPointer) in
@@ -150,7 +172,7 @@ func alignedCrop(_ image: CGImage, points: [CGPoint]) -> (Data, CGImage)? {
             o[i * 3 + 2] = rgba[i * 4 + 2]
         }
     }
-    return (rgb, out)
+    return rgb
 }
 
 func exifDate(_ props: [CFString: Any]) -> String? {
@@ -385,6 +407,28 @@ func analyse(_ job: [String: Any]) throws -> [String: Any] {
         throw Failure(message: "cannot decode image")
     }
 
+    // The crops of faces found before, from the same pixels the analysis saw: Vision is given
+    // each face's box and asked for its landmarks again.
+    if job["facesOnly"] as? Bool == true {
+        guard let dir = job["faceDir"] as? String else { throw Failure(message: "missing faceDir") }
+        let size = CGSize(width: image.width, height: image.height)
+        let handler = VNImageRequestHandler(cgImage: image, options: [:])
+        var recropped: [Int] = []
+        for face in (job["faces"] as? [[String: Any]]) ?? [] {
+            guard let index = face["index"] as? Int,
+                  let b = (face["bbox"] as? [NSNumber])?.map({ CGFloat(truncating: $0) }), b.count == 4 else { continue }
+            let request = VNDetectFaceLandmarksRequest()
+            request.inputFaceObservations = [
+                VNFaceObservation(boundingBox: CGRect(x: b[0], y: 1 - b[1] - b[3], width: b[2], height: b[3]))
+            ]
+            guard (try? handler.perform([request])) != nil, let found = request.results?.first,
+                  let pts = fivePoints(found, imageSize: size),
+                  writeFaceCrop(image, points: pts, to: "\(dir)/\(job["id"] ?? 0)_\(index).jpg") else { continue }
+            recropped.append(index)
+        }
+        return ["ok": true, "recropped": recropped]
+    }
+
     let thumb = scaled(image, maxPixel: thumbMaxPixel)
     if let thumbPath = job["thumb"] as? String, let thumb = thumb {
         writeJPEG(thumb, to: thumbPath, quality: thumbQuality)
@@ -424,9 +468,9 @@ func analyse(_ job: [String: Any]) throws -> [String: Any] {
             let bb = face.boundingBox
             let pw = bb.width * size.width, ph = bb.height * size.height
             guard min(pw, ph) >= minFacePixels, let pts = fivePoints(face, imageSize: size),
-                  let (rgb, crop) = alignedCrop(image, points: pts) else { continue }
+                  let rgb = alignedCrop(image, points: pts) else { continue }
             let q = scored.first { $0.uuid == face.uuid }?.faceCaptureQuality ?? face.faceCaptureQuality
-            if let dir = faceDir { writeJPEG(crop, to: "\(dir)/\(id)_\(i).jpg", quality: 0.85) }
+            if let dir = faceDir { _ = writeFaceCrop(image, points: pts, to: "\(dir)/\(id)_\(i).jpg") }
             faces.append([
                 "index": i,
                 // Normalised, top-left origin.
@@ -439,7 +483,7 @@ func analyse(_ job: [String: Any]) throws -> [String: Any] {
     }
 
     var out: [String: Any] = ["ok": true, "width": width, "height": height,
-                              "labels": labels, "text": lines, "faces": faces,
+                              "labels": labels, "text": lines, "faces": faces, "wideFaces": true,
                               "colors": colorShares(image)]
     if let thumb = thumb, let print = featurePrint(thumb) { out["print"] = print }
     if let d = exifDate(props) { out["takenAt"] = d }
