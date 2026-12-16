@@ -160,20 +160,19 @@ function open(): Database.Database {
 			UPDATE photos SET faces_cropped = 0 WHERE id IN (SELECT photo_id FROM faces);
 		`);
 	}
-	// photos_faces_todo was the same without online_only, which the worker can't crop again.
-	db.exec(`
-		DROP INDEX IF EXISTS photos_faces_todo;
-		CREATE INDEX IF NOT EXISTS photos_faces_recrop ON photos(id) WHERE faces_cropped = 0 AND status = 'done' AND online_only = 0;
-	`);
-
 	// Photos whose file has become a cloud placeholder since it was analysed stay in the index,
-	// flagged online_only.
+	// flagged online_only. Added before the index below, which names the column.
 	if (!cols.includes('online_only')) {
 		db.exec(`
 			ALTER TABLE photos ADD COLUMN online_only INTEGER NOT NULL DEFAULT 0;
 			UPDATE photos SET online_only = 1 WHERE status = 'offline';
 		`);
 	}
+	// photos_faces_todo was the same without online_only, which the worker can't crop again.
+	db.exec(`
+		DROP INDEX IF EXISTS photos_faces_todo;
+		CREATE INDEX IF NOT EXISTS photos_faces_recrop ON photos(id) WHERE faces_cropped = 0 AND status = 'done' AND online_only = 0;
+	`);
 	// Before that column they were set back to 'offline' and hidden, with their analysis left in
 	// place: bring back the ones that still have a thumbnail. Checked on every start, because a
 	// server still running the older code can hide more of them after the column was added.
