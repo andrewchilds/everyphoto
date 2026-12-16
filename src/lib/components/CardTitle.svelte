@@ -60,7 +60,10 @@
 
 	function onKey(e: KeyboardEvent & { currentTarget: HTMLInputElement }) {
 		if (e.key === 'Enter') finish(e.currentTarget, true);
-		else if (e.key === 'Escape') finish(e.currentTarget, false);
+		else if (e.key === 'Escape') {
+			finish(e.currentTarget, false);
+			e.preventDefault();
+		}
 	}
 
 	const focus = (node: HTMLElement) => node.focus();

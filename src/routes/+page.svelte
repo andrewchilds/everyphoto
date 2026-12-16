@@ -511,6 +511,8 @@
 		if (e.key !== 'Escape' || openIndex != null || locationOpen || e.target instanceof HTMLInputElement) return;
 		picked = [];
 		clearChosen();
+		// A key the page leaves alone goes back to the app's window, which plays the alert sound.
+		e.preventDefault();
 	}
 
 	// Adopt the status count once it first arrives, so "new photos" only shows for later changes.
@@ -662,6 +664,7 @@
 		} else if (e.key === 'Escape') {
 			pickerOpen = false;
 			highlight = -1;
+			e.preventDefault();
 		} else if (e.key === 'Backspace' && !input) {
 			// Remove the last chip, in the order they are shown.
 			if (range !== 'all') setRange('all');

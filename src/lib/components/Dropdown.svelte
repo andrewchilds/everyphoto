@@ -52,6 +52,7 @@
 			close();
 			trigger?.focus();
 			e.stopPropagation();
+			e.preventDefault();
 		} else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
 			// Leave the arrow keys to date inputs and the like.
 			if (e.target instanceof HTMLInputElement) return;

@@ -77,7 +77,10 @@
 		// A video with the focus has the arrow keys for itself, to seek.
 		if ((e.target as HTMLElement).tagName === 'VIDEO' && e.key !== 'Escape') return;
 		if ((e.target as HTMLElement).tagName === 'INPUT') {
-			if (e.key === 'Escape') (e.target as HTMLElement).blur();
+			if (e.key === 'Escape') {
+				(e.target as HTMLElement).blur();
+				e.preventDefault();
+			}
 			return;
 		}
 		if (e.key === 'Escape') {
@@ -85,6 +88,9 @@
 			else onclose();
 		} else if (e.key === 'ArrowLeft') step(-1);
 		else if (e.key === 'ArrowRight') step(1);
+		else return;
+		// A key the page leaves alone goes back to the app's window, which plays the alert sound.
+		e.preventDefault();
 	}
 
 	async function nameFace(faceId: number, current: string | null, value: string) {

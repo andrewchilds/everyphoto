@@ -99,10 +99,10 @@
 		else if (e.key === 'ArrowRight') go(index + 1);
 		else if (e.key === 'Home') go(0);
 		else if (e.key === 'End') go(count - 1);
-		else if (e.key === ' ' && !target.closest('button, a')) {
-			playing = !playing;
-			e.preventDefault();
-		}
+		else if (e.key === ' ' && !target.closest('button, a')) playing = !playing;
+		else return;
+		// A key the page leaves alone goes back to the app's window, which plays the alert sound.
+		e.preventDefault();
 	}
 
 	// --- the strip: every photo has a place in it, and only those near the part on screen are drawn.
