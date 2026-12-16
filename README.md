@@ -1,6 +1,10 @@
 # Everyphoto
 
-This app was made so I can finally see, search and explore every photo I've ever taken since 2004, in one place on my Mac, without taking up a ton of disk space. Leverages Dropbox "online-only" feature, so all photos can be kept online-only, but still be indexed and explored like a proper photos app.
+This app was made so I can finally see, search and explore every photo I've ever taken, in one place on my Mac, without taking up a ton of disk space. Designed to work with Dropbox, so all photos can be kept online-only, but still indexed and explorable like a proper photos app.
+
+With this app, I was able to save 100+ GB of space on my hard drive and finally see photos from trips, of people, make collections, without needing to use Finder or Apple Photos (or pay extra for iCloud storage when I'm already paying for Dropbox).
+
+There is no telemetry - all image processing happens on your computer. The only network traffic is map tiles from OpenStreetMap and, if you connect it, downloads from your Dropbox account.
 
 ## Product Tour
 
@@ -12,15 +16,13 @@ New slideshows picked every day to keep an element of surprise.
 
 ![The Today page](docs/screenshots/today.jpg)
 
-### Photos grid
+### Photos page
 
-Your whole photo library, in one grid. You can narrow it by date, by the people, scenes, objects and colors
-in the picture, or by words that appear in it, such as a sign or a receipt. You can do bulk actions on photos as well.
+Your whole photo library lives here. You can narrow it by date, by people, scenes, objects and colors, or by text that appears in the photo. You can do bulk actions on photos as well.
 
 ![The Photos page](docs/screenshots/photos.jpg)
 
-Click a photo to open its panel: the photo, the people and tags found in it, and links to the trip
-it was taken on, photos from nearby or the same day, and photos that look like it.
+Click a photo to open its panel: the photo, the people and tags found in it, and links to the trip it was taken on, photos from nearby or the same day, and photos that look like it.
 
 ![A photo's panel open on the Photos page](docs/screenshots/shelf.jpg)
 
@@ -93,10 +95,6 @@ To index online-only photos without downloading them into your Dropbox folder:
    Everyphoto.
 
 Each photo is downloaded once to be analysed, then the copy is deleted. The files in your Dropbox folder stay online-only.
-
-## Telemetry
-
-The only network traffic is map tiles from OpenStreetMap and, if you connect it, downloads from your Dropbox account.
 
 ## License
 
