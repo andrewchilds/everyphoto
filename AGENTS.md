@@ -143,7 +143,10 @@ There is no test suite. Verify changes by running the app and exercising the API
   print from a thumbnail-sized image, so prints made during analysis and prints backfilled from
   stored thumbnails (`print_scanned`, `printOnly` jobs) are comparable; keep it that way, and keep
   the request's revision pinned. The search is brute force in JS, with large collections thinned
-  to `MAX_SEEDS` members.
+  to `MAX_SEEDS` members. "Visually similar photos" under See also in the shelf opens
+  `/similar/<photo id>`, the same ranking against one photo (`similarToPhoto`,
+  `/api/photos/<id>/similar`); both go through `nearest`. The shelf leaves the button out for a
+  video, which has no print.
 - People are tags of type `person`; `faces.tag_id` is the source of truth and `photo_tags` person
   rows are derived from it. Call `invalidateCentroids()` after any change to face assignments.
 - `photos.online_only` is 1 while the file is a zero-byte cloud placeholder. Status `offline`

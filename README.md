@@ -34,7 +34,8 @@ Faces are grouped automatically. Name a group once and every photo of that perso
 ### Collections
 
 Albums you put together yourself, plus Starred for favorites. Find similar suggests photos that
-look like the ones already in a collection.
+look like the ones already in a collection. Any photo's panel has the same for that one photo, under
+See also.
 
 ![The Collections page](docs/screenshots/collections.jpg)
 

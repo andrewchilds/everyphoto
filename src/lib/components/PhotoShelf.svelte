@@ -228,13 +228,17 @@
 				</Dropdown>
 			</div>
 			{@const day = detail.taken_at.slice(0, 10)}
-			<p class="meta from">
-				Photos from
+
+			<h2>See also</h2>
+			<div class="also">
 				{#if detail.lat != null && detail.lon != null}
-					<a href="/?geo={detail.lat.toFixed(5)},{detail.lon.toFixed(5)},1" title="{detail.lat.toFixed(4)}, {detail.lon.toFixed(4)}" onclick={onclose}>1 km of here</a>
+					<a href="/?geo={detail.lat.toFixed(5)},{detail.lon.toFixed(5)},1" title="Within 1 km of {detail.lat.toFixed(4)}, {detail.lon.toFixed(4)}" onclick={onclose}>Photos from nearby</a>
 				{/if}
-				<a href="/?range=custom&from={day}&to={day}" onclick={onclose}>this day</a>
-			</p>
+				<a href="/?range=custom&from={day}&to={day}" onclick={onclose}>Photos from this day</a>
+				{#if !photo.video}
+					<a href="/similar/{detail.id}" onclick={onclose}>Visually similar photos</a>
+				{/if}
+			</div>
 
 			<h2>Collections</h2>
 			<div class="tags">
@@ -385,17 +389,17 @@
 	.zoom img { max-width: 100%; max-height: 100vh; object-fit: contain; }
 	.path { font-size: 13px; overflow-wrap: anywhere; margin: 12px 0 4px; }
 	.meta { font-size: 13px; margin: 0 0 12px; }
-	.from { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-	.from a {
-		padding: 2px 8px;
+	.also { display: flex; flex-wrap: wrap; gap: 8px; }
+	.also a {
+		padding: 6px 12px;
 		border: 1px solid var(--line);
-		border-radius: 999px;
-		color: var(--accent);
+		border-radius: 6px;
+		background: var(--surface);
+		color: inherit;
 		text-decoration: none;
 	}
-	.from a:hover { background: var(--hover); }
+	.also a:hover { background: var(--hover); }
 	.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-	.actions + .meta { margin-top: 12px; }
 	.dots { font-size: 16px; line-height: 1; }
 	.menu { display: flex; flex-direction: column; }
 	.menu button {
