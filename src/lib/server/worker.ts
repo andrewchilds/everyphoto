@@ -291,7 +291,8 @@ class Worker {
 			"SELECT id, path, online_only FROM photos WHERE status = 'done' AND print_scanned = 0 LIMIT 1"
 		);
 		const faceBackfill = db.prepare(
-			"SELECT id, path, online_only FROM photos WHERE status = 'done' AND faces_cropped = 0 LIMIT 1"
+			// Named, because the planner otherwise walks every done photo through photos_status.
+			"SELECT id, path FROM photos INDEXED BY photos_faces_recrop WHERE status = 'done' AND faces_cropped = 0 AND online_only = 0 LIMIT 1"
 		);
 		const facesOf = db.prepare('SELECT idx, x, y, w, h FROM faces WHERE photo_id = ?');
 		const setFacesCropped = db.prepare('UPDATE photos SET faces_cropped = 1 WHERE id = ?');
@@ -365,14 +366,16 @@ class Worker {
 				continue;
 			}
 			// Face crops from before they had room around the face, cropped again from the photo
-			// itself. One whose file isn't on disk keeps the crop it has.
-			const tight = this.helperOutdated || this.tightHelper
-				? undefined
-				: (faceBackfill.get() as (PhotoRow & { online_only: number }) | undefined);
+			// itself. An online-only photo keeps the crops it has, and its turn comes if the file
+			// is downloaded again.
+			const tight = this.helperOutdated || this.tightHelper ? undefined : (faceBackfill.get() as PhotoRow | undefined);
 			if (tight) {
 				this.current = tight.path;
-				const faces = tight.online_only || !existsSync(tight.path) ? [] : facesOf.all(tight.id);
-				if (faces.length) {
+				const faces = existsSync(tight.path) ? facesOf.all(tight.id) : [];
+				if (!faces.length) {
+					// Nothing to wait for, and many of these in a row must not hold up the server.
+					await new Promise((r) => setImmediate(r));
+				} else {
 					try {
 						const r = await this.runHelper(tight, 'facesOnly', {
 							faceDir: FACE_DIR,

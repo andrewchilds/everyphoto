@@ -160,7 +160,11 @@ function open(): Database.Database {
 			UPDATE photos SET faces_cropped = 0 WHERE id IN (SELECT photo_id FROM faces);
 		`);
 	}
-	db.exec("CREATE INDEX IF NOT EXISTS photos_faces_todo ON photos(id) WHERE faces_cropped = 0 AND status = 'done'");
+	// photos_faces_todo was the same without online_only, which the worker can't crop again.
+	db.exec(`
+		DROP INDEX IF EXISTS photos_faces_todo;
+		CREATE INDEX IF NOT EXISTS photos_faces_recrop ON photos(id) WHERE faces_cropped = 0 AND status = 'done' AND online_only = 0;
+	`);
 
 	// Photos whose file has become a cloud placeholder since it was analysed stay in the index,
 	// flagged online_only.

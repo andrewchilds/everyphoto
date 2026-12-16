@@ -1,6 +1,6 @@
 # Everyphoto
 
-This app was made so I can finally see, search and explore every photo I've ever taken over multiple decades, in one place on my Mac, without taking up a ton of disk space. Leverages Dropbox "online-only" feature, so all photos can be kept online-only, but still be indexed and explored like a proper photos app.
+This app was made so I can finally see, search and explore every photo I've ever taken since 2004, in one place on my Mac, without taking up a ton of disk space. Leverages Dropbox "online-only" feature, so all photos can be kept online-only, but still be indexed and explored like a proper photos app.
 
 ## Product Tour
 
