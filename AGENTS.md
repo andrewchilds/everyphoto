@@ -122,10 +122,11 @@ There is no test suite. Verify changes by running the app and exercising the API
   hidden trips out (so the search box and Today do too), `?trip=<id>` still works for one, and the
   Trips page lists them at the bottom with "Show again". The Trips page has two views, kept in
   `localStorage`: the cards, and a timeline (`TripTimeline.svelte`) with a row for each year and
-  each trip a block of small thumbnails from its first day to its last, in a colour made from its
-  id. The blocks are laid out in pixels from the row's width, short trips widened to one thumbnail
-  and moved apart. Every trip's name is under its block, on the first line down with room for it,
-  its width measured on a canvas; keep `TILE`, `ROWS`, `FRAME`, `LINE` and `EDGE` there in sync
+  each trip a block from its first day to its last, in a colour made from its id, holding frames
+  that each fade through up to `SLIDES` of its photos with a CSS animation, one frame changing
+  `STAGGER` after the one before. The blocks are laid out in pixels from the row's width, short
+  trips widened to one frame (`TILE`) and moved apart. Every trip's name is under its block, on the first line down with room for it,
+  its width measured on a canvas; keep `SLIDES`, `HOLD`, `FRAME`, `LINE` and `EDGE` there in sync
   with its CSS.
 - Today (`/today`, `src/lib/server/today.ts`, `Slideshow.svelte`) is a set of slideshows picked
   for a day: photos from 1, 3, 5 and 10 years ago (the week around the day when the day itself has
@@ -152,6 +153,9 @@ There is no test suite. Verify changes by running the app and exercising the API
   video, which has no print.
 - People are tags of type `person`; `faces.tag_id` is the source of truth and `photo_tags` person
   rows are derived from it. Call `invalidateCentroids()` after any change to face assignments.
+  While the Photos page's filter has a person nobody has named (`auto = 1`), a form above the
+  grid names them through `/api/people/<id>`; a name that is already somebody's merges the two,
+  and the filter follows to the person that is left.
 - `photos.online_only` is 1 while the file is a zero-byte cloud placeholder. Status `offline`
   means a placeholder that was never analysed; an analysed photo whose file becomes a placeholder
   stays `done` and keeps its stored `size` and `mtime`, so downloading it again doesn't re-analyse

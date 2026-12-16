@@ -9,6 +9,7 @@
 		onremove,
 		count = true,
 		negated = false,
+		size,
 		title
 	}: {
 		tag: Pick<Tag, 'type' | 'name'> & { count?: number };
@@ -18,6 +19,8 @@
 		count?: boolean;
 		/** The filter is for photos without this tag. */
 		negated?: boolean;
+		/** Font size in pixels, where the chip isn't the usual size. */
+		size?: number;
 		title?: string;
 	} = $props();
 </script>
@@ -27,7 +30,7 @@
 	{#if count && tag.count != null}<span class="count">{tag.count.toLocaleString()}</span>{/if}
 {/snippet}
 
-<span class="chip {tag.type}" class:negated>
+<span class="chip {tag.type}" class:negated style:font-size={size ? `${size}px` : undefined}>
 	{#if href}
 		<a class="main" {href} {title}>{@render body()}</a>
 	{:else if onclick}

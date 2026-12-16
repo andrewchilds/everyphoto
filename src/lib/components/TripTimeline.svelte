@@ -2,13 +2,18 @@
 	import { tripDates, type Trip } from '#lib/trips.ts';
 
 	// The trips as a timeline: a row for each year, January at the left edge and December at the
-	// right, with every trip a block of small thumbnails from the day it started to the day it
-	// ended. A trip that runs over New Year has a block in both years.
+	// right, with every trip a block from the day it started to the day it ended, holding one or
+	// more frames that each fade through a few of its photos in turn. A trip that runs over New Year
+	// has a block in both years.
 	let { trips }: { trips: Trip[] } = $props();
 
-	/** The width a thumbnail aims for and its height, in sync with `.tiles` in the CSS. */
-	const TILE = 24;
-	const ROWS = 3;
+	/** The width a frame aims for, which is also the least a block is given. */
+	const TILE = 56;
+	/** The photos a frame fades through, in sync with the `slide` animations in the CSS. */
+	const SLIDES = 3;
+	/** The seconds between one frame of a year changing and the next, and the time a photo is held, in sync with `--hold`. */
+	const STAGGER = 0.3;
+	const HOLD = 4;
 	/** The frame around a block's thumbnails, in sync with `.block`. */
 	const FRAME = 2;
 	/** Kept between two blocks when short trips have to be moved apart. */
@@ -19,7 +24,7 @@
 	const EDGE = 9;
 	const DAY = 86400e3;
 
-	type Block = { trip: Trip; x: number; w: number; cols: number; tiles: number[]; label: { text: string; left?: number; right?: number; width: number; line: number } };
+	type Block = { trip: Trip; x: number; w: number; frames: { ids: number[]; delay: number }[]; label: { text: string; left?: number; right?: number; width: number; line: number } };
 
 	let width = $state(0);
 	let timeline: HTMLElement | undefined = $state();
@@ -48,6 +53,8 @@
 	function layout(year: number, inYear: Trip[], w: number): { blocks: Block[]; lines: number } {
 		const from = Date.UTC(year, 0, 1);
 		const to = Date.UTC(year + 1, 0, 1);
+		// A block is at least a frame wide, or less in a year with more trips than that leaves room for.
+		const least = Math.max(8, Math.min(TILE + 2 * FRAME, Math.floor((w - GAP * (inYear.length - 1)) / inYear.length)));
 		const blocks = inYear
 			.map((trip) => {
 				const start = dayStart(trip.start_at);
@@ -60,7 +67,7 @@
 				const lo = Math.floor(((a - start) / (end - start)) * covers.length);
 				const hi = Math.ceil(((b - start) / (end - start)) * covers.length);
 				const ids = covers.slice(Math.min(lo, Math.max(covers.length - 1, 0)), Math.max(hi, lo + 1));
-				return { trip, x, w: Math.max(((b - a) / (to - from)) * w, TILE + 2 * FRAME), ids };
+				return { trip, x, w: Math.max(((b - a) / (to - from)) * w, least), ids };
 			})
 			.sort((p, q) => p.x - q.x);
 		// A short trip is wider than its days, so it can run into the next one: move them apart,
@@ -75,9 +82,13 @@
 		// when that would run off the edge. A name that would run into the one before goes on the
 		// first line down that has room for it.
 		const ends: number[] = [];
+		let nth = 0;
 		const laid = blocks.map((b) => {
-			const rows = Math.min(ROWS, b.ids.length);
+			const rows = Math.min(SLIDES, b.ids.length);
 			const cols = rows ? Math.min(Math.max(1, Math.round((b.w - 2 * FRAME) / TILE)), Math.floor(b.ids.length / rows)) : 0;
+			// Each frame takes the next few photos, and changes a moment after the frame before it.
+			const tiles = spread(b.ids, cols * rows);
+			const frames = Array.from({ length: cols }, (_, c) => ({ ids: tiles.slice(c * rows, (c + 1) * rows), delay: (nth++ * STAGGER) % HOLD }));
 			const text = short(b.trip, year);
 			const width = Math.min(Math.ceil(textWidth(text)) + EDGE + 2, w);
 			const end = b.x + width > w;
@@ -86,7 +97,7 @@
 			if (line < 0) line = ends.length;
 			ends[line] = left + width;
 			const label = end ? { text, right: w - left - width, width, line } : { text, left, width, line };
-			return { trip: b.trip, x: b.x, w: b.w, cols, tiles: spread(b.ids, cols * rows), label };
+			return { trip: b.trip, x: b.x, w: b.w, frames, label };
 		});
 		return { blocks: laid, lines: Math.max(ends.length, 1) };
 	}
@@ -133,9 +144,13 @@
 		{/each}
 		{#each y.blocks as b (b.trip.id)}
 			<a class="block" href="/?trip={b.trip.id}" title={tooltip(b.trip)} aria-label="Photos from {b.trip.name}" style:left="{b.x}px" style:width="{b.w}px" style:--c={colour(b.trip)}>
-				<span class="tiles" style:grid-template-columns="repeat({b.cols}, 1fr)">
-					{#each b.tiles as id, n (n)}
-						<img src="/api/photos/{id}/thumb" alt="" loading="lazy" />
+				<span class="frames">
+					{#each b.frames as f, c (c)}
+						<span class="frame n{f.ids.length}" style:--d="{f.delay}s">
+							{#each f.ids as id, n (n)}
+								<img src="/api/photos/{id}/thumb" alt="" loading="lazy" style:--n={n} />
+							{/each}
+						</span>
 					{/each}
 				</span>
 			</a>
@@ -164,13 +179,23 @@
 	.track { min-width: 0; }
 	.months { position: relative; height: 16px; font-size: 11px; color: var(--muted); }
 	.months span { position: absolute; top: 0; padding-left: 3px; white-space: nowrap; }
-	/* Three rows of thumbnails and the frame around them: ROWS, TILE and FRAME in the script. */
+	/* The frames and the border around them: FRAME in the script. */
 	.blocks { position: relative; height: 82px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
 	.tick { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--line); }
 	.block { position: absolute; top: 2px; box-sizing: border-box; padding: 4px 2px 2px; background: var(--c); border-radius: 4px; overflow: hidden; }
 	.block:hover, .block:focus-visible { filter: brightness(1.12); z-index: 1; }
-	.tiles { display: grid; grid-auto-flow: column; grid-template-rows: repeat(3, 24px); gap: 1px; border-radius: 2px; overflow: hidden; }
-	.tiles img { width: 100%; height: 100%; min-width: 0; object-fit: cover; display: block; }
+	.frames { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; height: 74px; gap: 1px; border-radius: 2px; overflow: hidden; }
+	.frame { position: relative; min-width: 0; overflow: hidden; }
+	.frame img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; }
+	.frame img:first-child { opacity: 1; }
+	/* A frame shows each of its photos for --hold (HOLD in the script), starting with the first, and
+	   changes --d after the first frame of the year does. SLIDES is the most photos it has. */
+	.frame { --hold: 4s; }
+	.frame.n2 img { animation: slide2 calc(2 * var(--hold)) linear infinite; animation-delay: calc(var(--n) * var(--hold) + var(--d) - 3 * var(--hold)); }
+	.frame.n3 img { animation: slide3 calc(3 * var(--hold)) linear infinite; animation-delay: calc(var(--n) * var(--hold) + var(--d) - 4 * var(--hold)); }
+	@keyframes slide2 { 0% { opacity: 0; } 5% { opacity: 1; } 50% { opacity: 1; } 55% { opacity: 0; } 100% { opacity: 0; } }
+	@keyframes slide3 { 0% { opacity: 0; } 3.33% { opacity: 1; } 33.33% { opacity: 1; } 36.67% { opacity: 0; } 100% { opacity: 0; } }
+	@media (prefers-reduced-motion: reduce) { .frame img { animation: none !important; } }
 	/* A line of names is LINE high, and a name's border and padding are EDGE wide. */
 	.labels { position: relative; margin-top: 3px; font-size: 12px; }
 	.labels a { position: absolute; box-sizing: border-box; padding-left: 6px; border-left: 3px solid var(--c); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 16px; color: inherit; text-decoration: none; }

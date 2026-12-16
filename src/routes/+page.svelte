@@ -257,6 +257,7 @@
 		picked = [];
 		clearChosen();
 		anchor = null;
+		personName = '';
 		untrack(() => {
 			restart = true;
 			slideIndex = 0;
@@ -350,6 +351,35 @@
 			moving = false;
 		}
 	}
+
+	// --- naming: a person in the filter that the face grouping made and nobody has named yet ---
+	let unnamed = $derived(people.find((t) => t.auto) ?? null);
+	let personName = $state('');
+	let naming = $state(false);
+
+	/** Give the unnamed person a name. One that is already somebody's merges the two, and the filter follows. */
+	async function namePerson() {
+		const person = unnamed;
+		const name = personName.trim();
+		if (!person || !name) return;
+		naming = true;
+		failed = null;
+		try {
+			const { id } = await api<{ id: number }>(`/api/people/${person.id}`, { name });
+			personName = '';
+			if (id !== person.id) setParams({ tags: [...new Set(selectedIds.map((t) => (t === person.id ? id : t)))].join(',') }, true);
+			else await loadTags();
+		} catch (e) {
+			failed = (e as Error).message;
+		} finally {
+			naming = false;
+		}
+	}
+	// The form coming or going moves the grid down or up without resizing it.
+	$effect(() => {
+		void unnamed;
+		untrack(measure);
+	});
 
 	// --- selecting photos, to tag or remove several at once ---
 	// By photo id, so the selection can cover photos that aren't loaded.
@@ -1187,6 +1217,20 @@
 	{/if}
 </div>
 
+{#if unnamed}
+	<form class="naming" onsubmit={(e) => (e.preventDefault(), namePerson())}>
+		<label for="person-name">Who is {unnamed.name}?</label>
+		<input id="person-name" type="text" list="named-people" placeholder="Name" autocomplete="off" bind:value={personName} />
+		<button class="btn" type="submit" disabled={!personName.trim() || naming}>Save name</button>
+		<span class="muted">The name of someone you have already named adds these photos to theirs.</span>
+		<datalist id="named-people">
+			{#each allTags as t (t.id)}
+				{#if t.type === 'person' && !t.auto}<option value={t.name}></option>{/if}
+			{/each}
+		</datalist>
+	</form>
+{/if}
+
 {#if visibleFacets.length && total > 0}
 	<div class="facets">
 		{#each visibleFacets as tag (tag.id)}
@@ -1469,6 +1513,20 @@
 	.colors button:hover { transform: scale(1.15); }
 	.colors button[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent); }
 	.summary { display: flex; gap: 16px; align-items: center; min-height: 20px; margin: 4px 0 8px; color: var(--muted); font-variant-numeric: tabular-nums; }
+	.naming {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 8px 12px;
+		align-items: center;
+		margin: 0 0 10px;
+		padding: 8px 12px;
+		background: var(--surface);
+		border: 1px solid var(--line);
+		border-radius: 8px;
+	}
+	.naming label { font-weight: 600; }
+	.naming input { width: 220px; }
+	.naming .muted { font-size: 13px; }
 	.view { display: grid; gap: 10px; width: 280px; padding: 8px; }
 	.view .hint { margin: -4px 0 0; font-size: 13px; }
 	.view .stack { display: grid; gap: 6px; }

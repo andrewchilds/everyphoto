@@ -29,6 +29,13 @@
 			{ tag: { type: 'collection', name: 'Starred', count: starred }, href: `/?collection=${STARRED}` }
 		].filter((s) => !needle || s.tag.name.toLowerCase().includes(needle))
 	);
+	// A tag's chip grows with the logarithm of its count, from SMALL for one photo to LARGE for
+	// the most common tag. The scale is the whole list's, so it stays put while searching.
+	const SMALL = 13;
+	const LARGE = 20;
+	let most = $derived(Math.log(Math.max(2, ...tags.filter((t) => t.type !== 'person').map((t) => t.count))));
+	const sizeOf = (count: number) =>
+		Math.round((SMALL + (LARGE - SMALL) * Math.min(1, Math.log(Math.max(1, count)) / most)) * 2) / 2;
 	// People have a page of their own.
 	let groups = $derived(
 		TAG_TYPES.filter((type) => type !== 'person').map((type) => ({
@@ -60,7 +67,7 @@
 		<h2>{group.type} <span class="muted">{group.tags.length}</span></h2>
 		<div class="tags">
 			{#each group.tags as tag (tag.id)}
-				<TagChip {tag} href="/?tags={tag.id}" />
+				<TagChip {tag} href="/?tags={tag.id}" size={sizeOf(tag.count)} />
 			{/each}
 		</div>
 	{/if}
@@ -69,7 +76,7 @@
 <style>
 	.head { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
 	.head h1 { margin: 0; }
-	.tags { display: flex; flex-wrap: wrap; gap: 6px; }
+	.tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 	.special { margin-top: 16px; }
 	h2 .muted { font-weight: 400; margin-left: 4px; }
 </style>
