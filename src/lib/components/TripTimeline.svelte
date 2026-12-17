@@ -34,8 +34,8 @@
 	}
 
 	const dayStart = (iso: string) => Date.parse(`${iso.slice(0, 10)}T00:00:00Z`);
-	/** A colour of the trip's own, the same each time. Neighbouring ids get hues far apart. */
-	const colour = (t: Trip) => `oklch(0.64 0.15 ${Math.round((t.id * 137.508) % 360)})`;
+	/** A color of the trip's own, the same each time. Neighboring ids get hues far apart. */
+	const color = (t: Trip) => `oklch(0.64 0.15 ${Math.round((t.id * 137.508) % 360)})`;
 
 	const monthName = new Intl.DateTimeFormat(undefined, { month: 'short', timeZone: 'UTC' });
 	const MONTHS = Array.from({ length: 12 }, (_, m) => monthName.format(Date.UTC(2001, m, 1)));
@@ -132,7 +132,7 @@
 			{#if i}<i class="tick" style:left="{monthStart(y.year, i) * 100}%"></i>{/if}
 		{/each}
 		{#each y.blocks as b (b.trip.id)}
-			<a class="block" href="/?trip={b.trip.id}" title={tooltip(b.trip)} aria-label="Photos from {b.trip.name}" style:left="{b.x}px" style:width="{b.w}px" style:--c={colour(b.trip)}>
+			<a class="block" href="/?trip={b.trip.id}" title={tooltip(b.trip)} aria-label="Photos from {b.trip.name}" style:left="{b.x}px" style:width="{b.w}px" style:--c={color(b.trip)}>
 				<span class="frames">
 					{#each b.frames as id, n (n)}
 						<img src="/api/photos/{id}/thumb" alt="" loading="lazy" />
@@ -151,7 +151,7 @@
 				style:right={b.label.right === undefined ? null : `${b.label.right}px`}
 				style:top="{b.label.line * LINE}px"
 				style:max-width="{b.label.width}px"
-				style:--c={colour(b.trip)}
+				style:--c={color(b.trip)}
 			>{b.label.text}</a>
 		{/each}
 	</div>

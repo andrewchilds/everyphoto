@@ -46,7 +46,7 @@ type HelperResult = {
 	labels?: { name: string; confidence: number }[];
 	text?: string[];
 	faces?: { index: number; bbox: number[]; quality: number; crop: string }[];
-	colors?: Record<string, number>; // share of the image per named colour
+	colors?: Record<string, number>; // share of the image per named color
 	print?: string; // feature print: base64 float32, unit length
 	wideFaces?: boolean; // the face crops it wrote have room around the face
 	recropped?: number[]; // a facesOnly job: the faces whose crops it wrote again
@@ -227,8 +227,8 @@ class Worker {
 					} else if (prev.status === 'removed') {
 						if (prev.online_only !== placeholder) batch.push(() => setOnlineOnly.run(placeholder, prev.id));
 					} else if (prev.status === 'done' && placeholder) {
-						// Made online-only after it was analysed: the analysis still stands. The stored size
-						// and mtime are kept so the file is recognised if it is downloaded again.
+						// Made online-only after it was analyzed: the analysis still stands. The stored size
+						// and mtime are kept so the file is recognized if it is downloaded again.
 						if (!prev.online_only) batch.push(() => setOnlineOnly.run(1, prev.id));
 					} else if (
 						prev.status === 'done' &&
@@ -237,7 +237,7 @@ class Worker {
 						// 0: made online-only before the original size was kept.
 						(prev.size === st.size || prev.size === 0)
 					) {
-						// The same file, downloaded again: nothing to re-analyse.
+						// The same file, downloaded again: nothing to re-analyze.
 						batch.push(() => setDownloaded.run(st.size, prev.id));
 					} else if (prev.size !== st.size || prev.mtime !== mtime || prev.online_only !== placeholder) {
 						batch.push(() => update.run(st.size, mtime, status, placeholder, prev.id));
@@ -305,7 +305,7 @@ class Worker {
 				await this.sleep(60_000);
 				continue;
 			}
-			// GPS backfill for photos analysed before it was read. Metadata only, so it goes first.
+			// GPS backfill for photos analyzed before it was read. Metadata only, so it goes first.
 			const old = geoBackfill.get() as PhotoRow | undefined;
 			if (old) {
 				this.current = old.path;
@@ -318,27 +318,27 @@ class Worker {
 				}
 				continue;
 			}
-			// Colour backfill for photos analysed before colours were. Reads the thumbnail when there
+			// Color backfill for photos analyzed before colors were. Reads the thumbnail when there
 			// is one, so it is quick and works while the source file is offline.
-			const uncoloured = colorBackfill.get() as PhotoRow | undefined;
-			if (uncoloured) {
-				this.current = uncoloured.path;
-				const thumb = join(THUMB_DIR, `${uncoloured.id}.jpg`);
+			const uncolored = colorBackfill.get() as PhotoRow | undefined;
+			if (uncolored) {
+				this.current = uncolored.path;
+				const thumb = join(THUMB_DIR, `${uncolored.id}.jpg`);
 				let colors: HelperResult['colors'];
 				try {
 					const r = await this.runHelper(
-						existsSync(thumb) ? { id: uncoloured.id, path: thumb } : uncoloured,
+						existsSync(thumb) ? { id: uncolored.id, path: thumb } : uncolored,
 						'colorOnly'
 					);
 					if (r.ok) colors = r.colors;
 				} catch {
 					this.stopHelper();
 				}
-				storeColors(uncoloured.id, colors);
+				storeColors(uncolored.id, colors);
 				continue;
 			}
-			// Feature-print backfill for photos analysed before prints were, from the thumbnail like
-			// the colours. A placeholder with no thumbnail has nothing to read and goes without.
+			// Feature-print backfill for photos analyzed before prints were, from the thumbnail like
+			// the colors. A placeholder with no thumbnail has nothing to read and goes without.
 			const unprinted = this.helperOutdated
 				? undefined
 				: (printBackfill.get() as (PhotoRow & { online_only: number }) | undefined);
@@ -408,7 +408,7 @@ class Worker {
 			const remote = ahead[0];
 			if (remote) {
 				this.current = remote.path;
-				const wait = await this.analyseRemote(remote);
+				const wait = await this.analyzeRemote(remote);
 				if (wait) {
 					this.current = null;
 					await this.sleep(wait);
@@ -477,13 +477,13 @@ class Worker {
 	}
 
 	/**
-	 * Analyse an online-only photo from a copy of the original fetched through the Dropbox API. The
-	 * copy lives in the data directory and is deleted afterwards; the placeholder in the library
+	 * Analyze an online-only photo from a copy of the original fetched through the Dropbox API. The
+	 * copy lives in the data directory and is deleted afterward; the placeholder in the library
 	 * folder is never opened, so it stays online-only. Nothing but the thumbnail is kept to look at
 	 * (and a video's still): the image endpoint fetches the original again when the photo is opened. Returns how long to wait before the next one
 	 * when Dropbox can't be reached, and 0 otherwise.
 	 */
-	private async analyseRemote(photo: PhotoRow): Promise<number> {
+	private async analyzeRemote(photo: PhotoRow): Promise<number> {
 		const fetched = this.fetch(photo);
 		const job = { id: photo.id, path: fetched.temp };
 		const asked = Date.now();
@@ -491,20 +491,20 @@ class Worker {
 			const size = await fetched.size;
 			const ready = Date.now();
 			const result = await this.runHelper(job);
-			const analysed = Date.now();
+			const analyzed = Date.now();
 			if (!result.ok) {
 				markError(photo.id, result.error ?? 'analysis failed');
 				return 0;
 			}
 			await this.store(job, result);
-			// The size the scan will see if the file is downloaded later, so it isn't analysed twice.
+			// The size the scan will see if the file is downloaded later, so it isn't analyzed twice.
 			db.prepare("UPDATE photos SET size = ? WHERE id = ? AND online_only = 1 AND status = 'done'").run(size, photo.id);
 			if (this.lastError === this.remoteError) this.lastError = null;
 			// "waited" is how long the helper stood idle for the download: near zero when fetching
 			// ahead keeps up, and the helper is then what sets the pace.
 			console.log(
 				`[remote] ${basename(photo.path)}: download ${fetched.ms} ms, waited ${ready - asked} ms, ` +
-					`analysis ${analysed - ready} ms, store ${Date.now() - analysed} ms`
+					`analysis ${analyzed - ready} ms, store ${Date.now() - analyzed} ms`
 			);
 		} catch (e) {
 			if (e instanceof DropboxError && !e.permanent) {
@@ -590,7 +590,7 @@ class Worker {
 					only
 						? { id: photo.id, path: photo.path, [only]: true, ...extra }
 						: isVideo(photo.path)
-							? // A video: one frame as the thumbnail and the preview, and nothing analysed.
+							? // A video: one frame as the thumbnail and the preview, and nothing analyzed.
 								{ id: photo.id, path: photo.path, video: true, thumb: join(THUMB_DIR, `${photo.id}.jpg`), preview: join(PREVIEW_DIR, `${photo.id}.jpg`) }
 							: { id: photo.id, path: photo.path, thumb: join(THUMB_DIR, `${photo.id}.jpg`), faceDir: FACE_DIR }
 				) + '\n'
@@ -608,7 +608,7 @@ class Worker {
 
 		db.transaction(() => {
 			if (isRemoved(photo.id)) {
-				// Removed by the user while it was being analysed: drop what the helper just wrote.
+				// Removed by the user while it was being analyzed: drop what the helper just wrote.
 				for (const f of r.faces ?? []) rmSync(join(FACE_DIR, `${photo.id}_${f.index}.jpg`), { force: true });
 				rmSync(join(THUMB_DIR, `${photo.id}.jpg`), { force: true });
 				rmSync(join(PREVIEW_DIR, `${photo.id}.jpg`), { force: true });
@@ -663,7 +663,7 @@ class Worker {
 	}
 }
 
-/** Replace a photo's colour tags and mark it colour-scanned. */
+/** Replace a photo's color tags and mark it color-scanned. */
 /**
  * Keep the position read from a photo's file. One the photo was given instead, by the user or
  * from its folder's name (`geo_src`), stays unless the file turns out to have its own.
@@ -705,7 +705,7 @@ function isRemoved(id: number): boolean {
 
 /**
  * Remove derived data for a photo (tags, faces, text, feature print). With `all`, also its cached files, the
- * tags the user added and its place in collections; without, as when it is about to be analysed
+ * tags the user added and its place in collections; without, as when it is about to be analyzed
  * again, those stay.
  */
 function clearAnalysis(id: number, all: boolean) {
@@ -811,7 +811,7 @@ export async function trashPhoto(id: number): Promise<boolean> {
 	return removed > 0;
 }
 
-/** Put every removed photo back in the queue to be analysed again. */
+/** Put every removed photo back in the queue to be analyzed again. */
 export function restoreRemoved() {
 	db.prepare(
 		"UPDATE photos SET status = CASE WHEN online_only THEN 'offline' ELSE 'pending' END WHERE status = 'removed'"

@@ -95,7 +95,7 @@ function homeFinder(all: Point[]): (month: number) => Base[] {
 		c.lon += p.lon;
 	}
 	// A home on the edge of a cell has its months spread over the cells next to it, so a cell is
-	// scored by the months it and its neighbours have between them.
+	// scored by the months it and its neighbors have between them.
 	const candidates: Cell[] = [];
 	for (const c of cells.values()) {
 		for (let dy = -1; dy <= 1; dy++) {

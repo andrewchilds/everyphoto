@@ -18,7 +18,7 @@ export const DATA_DIR =
 export const THUMB_DIR = join(DATA_DIR, 'thumbs');
 export const FACE_DIR = join(DATA_DIR, 'faces');
 export const PREVIEW_DIR = join(DATA_DIR, 'previews');
-/** Originals fetched from Dropbox, each kept only while it is analysed. */
+/** Originals fetched from Dropbox, each kept only while it is analyzed. */
 export const DOWNLOAD_DIR = join(DATA_DIR, 'downloads');
 /** Online-only photos fetched from Dropbox to look at, kept for a day. */
 export const ORIGINAL_DIR = join(DATA_DIR, 'originals');
@@ -53,7 +53,7 @@ function open(): Database.Database {
 			taken_src TEXT NOT NULL,          -- exif | name | mtime
 			width INTEGER,
 			height INTEGER,
-			status TEXT NOT NULL,             -- pending | done | error | offline (placeholder, never analysed) | removed
+			status TEXT NOT NULL,             -- pending | done | error | offline (placeholder, never analyzed) | removed
 			error TEXT,
 			analysed_at TEXT
 		);
@@ -135,18 +135,18 @@ function open(): Database.Database {
 		db.exec(`
 			ALTER TABLE photos ADD COLUMN lat REAL;
 			ALTER TABLE photos ADD COLUMN lon REAL;
-			-- 0 for photos analysed before GPS was read; the worker backfills them.
+			-- 0 for photos analyzed before GPS was read; the worker backfills them.
 			ALTER TABLE photos ADD COLUMN geo_scanned INTEGER NOT NULL DEFAULT 0;
 		`);
 	}
 	db.exec('CREATE INDEX IF NOT EXISTS photos_geo ON photos(lat, lon) WHERE lat IS NOT NULL');
-	// Colour tags (added later still). 0 for photos analysed before them; the worker backfills.
+	// Color tags (added later still). 0 for photos analyzed before them; the worker backfills.
 	if (!cols.includes('color_scanned')) {
 		db.exec('ALTER TABLE photos ADD COLUMN color_scanned INTEGER NOT NULL DEFAULT 0');
 	}
 	db.exec("CREATE INDEX IF NOT EXISTS photos_color_todo ON photos(id) WHERE color_scanned = 0 AND status = 'done'");
 
-	// Feature prints (photo_prints). 0 for photos analysed before them; the worker backfills.
+	// Feature prints (photo_prints). 0 for photos analyzed before them; the worker backfills.
 	if (!cols.includes('print_scanned')) {
 		db.exec('ALTER TABLE photos ADD COLUMN print_scanned INTEGER NOT NULL DEFAULT 0');
 	}
@@ -166,7 +166,7 @@ function open(): Database.Database {
 			UPDATE photos SET faces_cropped = 0 WHERE id IN (SELECT photo_id FROM faces);
 		`);
 	}
-	// Photos whose file has become a cloud placeholder since it was analysed stay in the index,
+	// Photos whose file has become a cloud placeholder since it was analyzed stay in the index,
 	// flagged online_only. Added before the index below, which names the column.
 	if (!cols.includes('online_only')) {
 		db.exec(`
@@ -192,10 +192,24 @@ function open(): Database.Database {
 		})();
 	}
 
-	// Tags the user added by hand, which analysing the photo again must keep.
+	// Tags the user added by hand, which analyzing the photo again must keep.
 	const tagCols = (db.prepare('PRAGMA table_info(photo_tags)').all() as { name: string }[]).map((c) => c.name);
 	if (!tagCols.includes('manual')) {
 		db.exec('ALTER TABLE photo_tags ADD COLUMN manual INTEGER NOT NULL DEFAULT 0');
+	}
+
+	// The gray color tag was called "grey". The tag keeps its id, so links to it still work; where
+	// both are there, the photos of the old one move to the new.
+	const grey = db.prepare("SELECT id FROM tags WHERE type = 'color' AND name = 'grey'").pluck().get() as number | undefined;
+	if (grey != null) {
+		const gray = db.prepare("SELECT id FROM tags WHERE type = 'color' AND name = 'gray'").pluck().get() as number | undefined;
+		if (gray == null) db.prepare("UPDATE tags SET name = 'gray' WHERE id = ?").run(grey);
+		else {
+			db.transaction(() => {
+				db.prepare('INSERT OR IGNORE INTO photo_tags(photo_id, tag_id, confidence, manual) SELECT photo_id, ?, confidence, manual FROM photo_tags WHERE tag_id = ?').run(gray, grey);
+				db.prepare('DELETE FROM tags WHERE id = ?').run(grey);
+			})();
+		}
 	}
 
 	// Trips the user has said are not trips.

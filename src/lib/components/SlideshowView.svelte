@@ -106,17 +106,17 @@
 	}
 
 	// --- the strip: every photo has a place in it, and only those near the part on screen are drawn.
-	// It is padded by half its width at each end, so scrolling to `i * STEP` centres photo `i`. ---
+	// It is padded by half its width at each end, so scrolling to `i * STEP` centers photo `i`. ---
 	let stripEl = $state<HTMLElement>();
 	let stripWidth = $state(0);
-	let centred = $state(0); // the photo in the middle of the strip as it is scrolled now
+	let centered = $state(0); // the photo in the middle of the strip as it is scrolled now
 	let pad = $derived(Math.max(0, (stripWidth - THUMB) / 2));
 	let reach = $derived(Math.ceil(stripWidth / 2 / STEP) + 4);
-	let first = $derived(Math.max(0, Math.min(centred, count - 1) - reach));
-	let last = $derived(Math.min(count - 1, centred + reach));
+	let first = $derived(Math.max(0, Math.min(centered, count - 1) - reach));
+	let last = $derived(Math.min(count - 1, centered + reach));
 	let drawn = $derived(Array.from({ length: Math.max(0, last - first + 1) }, (_, i) => first + i));
 
-	// Follow the photo on show: a glide to a neighbour, a jump to anything far off.
+	// Follow the photo on show: a glide to a neighbor, a jump to anything far off.
 	$effect(() => {
 		const left = index * STEP;
 		void pad;
@@ -201,7 +201,7 @@
 		</button>
 	</div>
 
-	<div class="strip" bind:this={stripEl} bind:clientWidth={stripWidth} onscroll={() => stripEl && (centred = Math.round(stripEl.scrollLeft / STEP))} {onwheel}>
+	<div class="strip" bind:this={stripEl} bind:clientWidth={stripWidth} onscroll={() => stripEl && (centered = Math.round(stripEl.scrollLeft / STEP))} {onwheel}>
 		<div class="track" style:width="{2 * pad + count * STEP - (STEP - THUMB)}px">
 			{#each drawn as i (i)}
 				{@const photo = photoAt(i)}

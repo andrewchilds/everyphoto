@@ -1,4 +1,4 @@
-// everyphoto-vision: long-running helper that analyses photos with Apple's Vision framework.
+// everyphoto-vision: long-running helper that analyzes photos with Apple's Vision framework.
 //
 // Protocol: one JSON object per line on stdin, one JSON object per line on stdout.
 //   in:  {"id": 1, "path": "/abs/photo.jpg", "thumb": "/abs/thumbs/1.jpg", "faceDir": "/abs/faces"}
@@ -200,7 +200,7 @@ func gpsPosition(_ props: [CFString: Any]) -> (Double, Double)? {
     return (lat, lon)
 }
 
-/// Named colour of an sRGB pixel, classified in OKLCH so the buckets follow perceived hue.
+/// Named color of an sRGB pixel, classified in OKLCH so the buckets follow perceived hue.
 func colorName(r: UInt8, g: UInt8, b: UInt8) -> String {
     func lin(_ v: UInt8) -> Double {
         let c = Double(v) / 255
@@ -218,7 +218,7 @@ func colorName(r: UInt8, g: UInt8, b: UInt8) -> String {
     if h < 0 { h += 360 }
 
     if L < 0.22 { return "black" }
-    if C < 0.035 { return L > 0.9 ? "white" : L < 0.35 ? "black" : "grey" }
+    if C < 0.035 { return L > 0.9 ? "white" : L < 0.35 ? "black" : "gray" }
     let warm = h >= 20 && h < 100
     if L > 0.85 && C < (warm ? 0.07 : 0.06) { return "white" }
     // Muted or dark warm tones (wood, sand, skin) read as brown rather than orange or red.
@@ -237,7 +237,7 @@ func colorName(r: UInt8, g: UInt8, b: UInt8) -> String {
     }
 }
 
-/// Share of the image covered by each named colour, sampled on a small grid.
+/// Share of the image covered by each named color, sampled on a small grid.
 func colorShares(_ image: CGImage) -> [String: Double] {
     let n = 64
     guard let ctx = CGContext(data: nil, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4,
@@ -290,8 +290,8 @@ func blocking<T>(_ operation: @escaping () async throws -> T) throws -> T {
 }
 
 /// A frame of a video as its thumbnail and preview, with the size, date and position from
-/// its metadata. Nothing is analysed.
-func analyseVideo(path: String, job: [String: Any]) async throws -> [String: Any] {
+/// its metadata. Nothing is analyzed.
+func analyzeVideo(path: String, job: [String: Any]) async throws -> [String: Any] {
     let asset = AVURLAsset(url: URL(fileURLWithPath: path))
     let generator = AVAssetImageGenerator(asset: asset)
     generator.appliesPreferredTrackTransform = true
@@ -353,9 +353,9 @@ func analyseVideo(path: String, job: [String: Any]) async throws -> [String: Any
     return out
 }
 
-func analyse(_ job: [String: Any]) throws -> [String: Any] {
+func analyze(_ job: [String: Any]) throws -> [String: Any] {
     guard let path = job["path"] as? String else { throw Failure(message: "missing path") }
-    if job["video"] as? Bool == true { return try blocking { try await analyseVideo(path: path, job: job) } }
+    if job["video"] as? Bool == true { return try blocking { try await analyzeVideo(path: path, job: job) } }
     let url = URL(fileURLWithPath: path) as CFURL
     guard let src = CGImageSourceCreateWithURL(url, [kCGImageSourceShouldCache: false] as CFDictionary) else {
         throw Failure(message: "cannot open image")
@@ -473,7 +473,7 @@ func analyse(_ job: [String: Any]) throws -> [String: Any] {
             if let dir = faceDir { _ = writeFaceCrop(image, points: pts, to: "\(dir)/\(id)_\(i).jpg") }
             faces.append([
                 "index": i,
-                // Normalised, top-left origin.
+                // Normalized, top-left origin.
                 "bbox": [Double(bb.minX), Double(1 - bb.maxY), Double(bb.width), Double(bb.height)],
                 "quality": Double(q ?? 0),
                 "confidence": Double(face.confidence),
@@ -507,7 +507,7 @@ while let line = readLine(strippingNewline: true) {
     let id = job["id"] ?? NSNull()
     autoreleasepool {
         do {
-            var result = try analyse(job)
+            var result = try analyze(job)
             result["id"] = id
             emit(result)
         } catch let f as Failure {

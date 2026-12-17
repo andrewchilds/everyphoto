@@ -2,7 +2,7 @@ import { db, tagId } from './db';
 import type { TagRow } from './query';
 
 /**
- * Tag types the user can add to and remove from photos. People come from faces and colours from
+ * Tag types the user can add to and remove from photos. People come from faces and colors from
  * the pixels, so neither is edited here. A new tag with no type given gets the first.
  */
 const EDITABLE = ['theme', 'object', 'text'];

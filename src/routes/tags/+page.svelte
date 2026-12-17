@@ -59,7 +59,7 @@
 {/if}
 
 {#if loaded && tags.length === 0}
-	<p class="muted">No tags yet. They appear as photos are analysed.</p>
+	<p class="muted">No tags yet. They appear as photos are analyzed.</p>
 {/if}
 
 {#each groups as group}

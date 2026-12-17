@@ -391,7 +391,7 @@
 	// Which removal in the Delete menu is waiting for its confirming click.
 	let confirming = $state<'index' | 'file' | null>(null);
 	let chosenCount = $derived(`${chosen.size.toLocaleString()} ${chosen.size === 1 ? 'photo' : 'photos'}`);
-	// The tags a photo can be given by hand: people come from faces, colours from the pixels.
+	// The tags a photo can be given by hand: people come from faces, colors from the pixels.
 	let editableTags = $derived(allTags.filter((t) => t.type !== 'person' && t.type !== 'color'));
 
 	function clearChosen() {
@@ -724,7 +724,7 @@
 	}
 
 	let hasFilter = $derived(selectedIds.length > 0 || excludedIds.length > 0 || range !== 'all' || q !== '' || geo != null || collectionId != null || tripId != null || onDay != null);
-	// Colours have their own menu, so they stay out of the facet strip.
+	// Colors have their own menu, so they stay out of the facet strip.
 	let visibleFacets = $derived(
 		facets.filter((t) => t.type !== 'color' && !selectedIds.includes(t.id)).slice(0, 24)
 	);
@@ -1113,7 +1113,7 @@
 				</div>
 				<p class="muted hint">
 					{#if facePerson}
-						The face grid shows the faces recognised as {facePerson.name} instead of whole photos, to check them and move any that are someone else.
+						The face grid shows the faces recognized as {facePerson.name} instead of whole photos, to check them and move any that are someone else.
 					{:else}
 						Filter by exactly one person to use the face grid.
 					{/if}
@@ -1376,7 +1376,7 @@
 		{:else if hasFilter}
 			No photos match these filters.
 		{:else if (indexing.status?.counts.pending ?? 0) > 0}
-			Indexing has started. Photos appear here as they are analysed.
+			Indexing has started. Photos appear here as they are analyzed.
 		{:else}
 			No photos indexed yet. <a href="/library">Add a folder</a> to get started.
 		{/if}
@@ -1590,7 +1590,7 @@
 	.link { border: 0; background: none; color: var(--accent); cursor: pointer; padding: 0; }
 	.error { color: var(--danger); }
 	/* One row: chips that don't fit wrap onto a second line, which the fixed height clips.
-	   The 3px padding (cancelled by the margin) leaves room for focus outlines. */
+	   The 3px padding (canceled by the margin) leaves room for focus outlines. */
 	.facets {
 		display: flex;
 		flex-wrap: wrap;
@@ -1678,7 +1678,7 @@
 	.tile.face { width: var(--tile-h, 170px); }
 	/* Jump targets in a dark strip down the right edge of the window, over the header and beside
 	   the scrollbar. The strip slides in while the page scrolls; .dates clips it so that it comes
-	   out from the window's edge, or from under the shelf. Dark in both colour schemes. */
+	   out from the window's edge, or from under the shelf. Dark in both color schemes. */
 	.dates {
 		position: fixed;
 		top: 0;

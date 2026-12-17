@@ -153,7 +153,7 @@
 				{:else if result.unscanned > 0}
 					The photos in this collection haven't been prepared for comparison yet. They will be shortly.
 				{:else}
-					The photos in this collection can't be compared. Analysing them again from the Library page may help.
+					The photos in this collection can't be compared. Analyzing them again from the Library page may help.
 				{/if}
 			</p>
 		{:else if photos.length === 0}

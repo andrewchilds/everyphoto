@@ -36,7 +36,7 @@ function getSession(): Promise<Session | null> {
 	})());
 }
 
-/** rgb: 112*112*3 bytes, row-major. Returns an L2-normalised embedding, or null without a model. */
+/** rgb: 112*112*3 bytes, row-major. Returns an L2-normalized embedding, or null without a model. */
 export async function embed(rgb: Buffer): Promise<Float32Array | null> {
 	const s = await getSession();
 	if (!s || !ort) return null;

@@ -55,7 +55,7 @@
 		countInside();
 	}
 
-	/** Draggable centre dot, added once a circle is finished. */
+	/** Draggable center dot, added once a circle is finished. */
 	function addHandle() {
 		if (!center || handle) return;
 		handle = L.marker([center.lat, center.lon], {
@@ -106,7 +106,7 @@
 			map.fitBounds(circle!.getBounds().pad(0.4));
 		}
 
-		// Drag to draw: press at the centre, release at the edge.
+		// Drag to draw: press at the center, release at the edge.
 		let anchor: L.LatLng | null = null;
 		map.on('mousedown', (e) => {
 			if (!drawing || e.originalEvent.button !== 0) return;
@@ -172,7 +172,7 @@
 		<h2 id="geo-title">Filter by location</h2>
 		<span class="muted">
 			{#if drawing}
-				Drag on the map to draw a circle: press at the centre, release at the edge.
+				Drag on the map to draw a circle: press at the center, release at the edge.
 			{:else}
 				Drag the dot to move the circle. Scroll to zoom.
 			{/if}

@@ -16,7 +16,7 @@ export type Similar = {
 	/** Photos in the collection, and how many of them have a feature print to compare with. */
 	members: number;
 	seeds: number;
-	/** Analysed photos still waiting for a feature print, which can't be found yet. */
+	/** Analyzed photos still waiting for a feature print, which can't be found yet. */
 	unscanned: number;
 	/** The helper binary is too old to make feature prints. */
 	helperOutdated: boolean;

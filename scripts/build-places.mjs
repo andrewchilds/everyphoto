@@ -22,7 +22,7 @@ const rows = (name) =>
 		.filter((line) => line && !line.startsWith('#'))
 		.map((line) => line.split('\t'));
 
-// Sections of a city (PPLX) would name a trip after a neighbourhood; the rest are places that no
+// Sections of a city (PPLX) would name a trip after a neighborhood; the rest are places that no
 // longer exist or aren't lived in.
 const SKIP = new Set(['PPLX', 'PPLH', 'PPLQ', 'PPLW', 'PPLCH']);
 const places = [];

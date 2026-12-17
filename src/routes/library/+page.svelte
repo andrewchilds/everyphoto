@@ -114,7 +114,7 @@
 					<div>
 						<div class="path">{root.path}</div>
 						<div class="muted small">
-							{root.photos.toLocaleString()} photos found{#if root.offline}, {root.offline.toLocaleString()} online-only and not yet analysed{/if}
+							{root.photos.toLocaleString()} photos found{#if root.offline}, {root.offline.toLocaleString()} online-only and not yet analyzed{/if}
 						</div>
 					</div>
 					{#if confirming === root.id}
@@ -144,13 +144,13 @@
 		{#if dropbox.connected}
 			<p class="muted">
 				Connected. Online-only photos in <code>{dropbox.folder}</code> are fetched from Dropbox one at a time,
-				analysed and discarded, after the photos that are on this Mac. The files in the folder stay online-only.
+				analyzed and discarded, after the photos that are on this Mac. The files in the folder stay online-only.
 			</p>
 			<button class="btn" type="button" onclick={disconnectDropbox}>Disconnect</button>
 		{:else}
 			<p class="muted">
 				Connect Dropbox to index online-only photos in <code>{dropbox.folder}</code> without downloading them
-				into the folder: each original is fetched to Everyphoto's own folder, analysed and discarded. Everyphoto
+				into the folder: each original is fetched to Everyphoto's own folder, analyzed and discarded. Everyphoto
 				asks to read files only.
 			</p>
 			<p class="muted small note">
@@ -184,10 +184,10 @@
 			<p class="error">The Vision helper is not built. Run <code>pnpm build:helper</code>.</p>
 		{/if}
 		{#if !s.faceModelAvailable}
-			<p class="error">The face model is missing, so people are not recognised. Run <code>pnpm fetch:model</code>, then re-add the folder.</p>
+			<p class="error">The face model is missing, so people are not recognized. Run <code>pnpm fetch:model</code>, then re-add the folder.</p>
 		{/if}
 		<dl>
-			<div><dt>Analysed</dt><dd>{s.counts.done.toLocaleString()}</dd></div>
+			<div><dt>Analyzed</dt><dd>{s.counts.done.toLocaleString()}</dd></div>
 			{#if s.counts.doneOnlineOnly > 0}
 				<div><dt>…of which online-only</dt><dd>{s.counts.doneOnlineOnly.toLocaleString()}</dd></div>
 			{/if}
@@ -211,7 +211,7 @@
 		</p>
 		{#if s.counts.offline > 0 && !dropbox?.connected}
 			<p class="muted small note">
-				Files that are not downloaded are cloud placeholders with no data on disk. They are analysed
+				Files that are not downloaded are cloud placeholders with no data on disk. They are analyzed
 				automatically once they are downloaded (in Dropbox: right-click the folder → Make available offline).
 				After that they can be made online-only again and stay in Everyphoto.{#if dropbox?.folder} Or connect Dropbox
 					above to index them without downloading them.{/if}
@@ -232,7 +232,7 @@
 				<button class="btn" type="button" onclick={() => control({ retry: true })}>Retry failed</button>
 			{/if}
 			{#if s.counts.removed > 0}
-				<button class="btn" type="button" title="Analyse the photos you removed again and show them" onclick={() => control({ restore: true })}>Restore removed</button>
+				<button class="btn" type="button" title="Analyze the photos you removed again and show them" onclick={() => control({ restore: true })}>Restore removed</button>
 			{/if}
 		</div>
 		{#if s.lastError}<p class="error">{s.lastError}</p>{/if}

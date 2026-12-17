@@ -327,7 +327,7 @@
 			{/each}
 
 			{#if detail.text}
-				<h2>Recognised text</h2>
+				<h2>Recognized text</h2>
 				<pre>{detail.text}</pre>
 			{/if}
 		{/if}

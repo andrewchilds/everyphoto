@@ -77,7 +77,7 @@ Also requires Xcode command line tools, Node 24+ and pnpm.
 
 ```sh
 pnpm install
-pnpm setup      # one-time: builds the photo analyser and downloads the face model (~170 MB)
+pnpm setup      # one-time: builds the photo analyzer and downloads the face model (~170 MB)
 pnpm start      # serves on http://127.0.0.1:41733
 ```
 
@@ -99,7 +99,7 @@ To index online-only photos without downloading them into your Dropbox folder:
 4. Approve the app on the Dropbox page that opens, and paste the code it shows back into
    Everyphoto.
 
-Each photo is downloaded once to be analysed, then the copy is deleted. The files in your Dropbox folder stay online-only.
+Each photo is downloaded once to be analyzed, then the copy is deleted. The files in your Dropbox folder stay online-only.
 
 ## License
 

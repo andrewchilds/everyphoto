@@ -36,7 +36,7 @@
 		onclose?.();
 	}
 
-	// Open towards whichever side keeps the panel on screen.
+	// Open toward whichever side keeps the panel on screen.
 	$effect(() => {
 		if (!open || !trigger || !panel) return;
 		const left = trigger.getBoundingClientRect().left;

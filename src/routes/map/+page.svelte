@@ -100,7 +100,7 @@
 	<div class="map" bind:this={mapEl}></div>
 	<p class="muted note">
 		{#if located === 0}
-			No analysed photos have a GPS position yet.
+			No analyzed photos have a GPS position yet.
 		{:else if located != null}
 			{visible.toLocaleString()} of {located.toLocaleString()} located photos in view. Each pile shows its newest photos; click one to open all photos from that spot.
 		{/if}

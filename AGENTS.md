@@ -62,9 +62,9 @@ There is no test suite. Verify changes by running the app and exercising the API
 - Schema changes: add an idempotent migration in `open()` in `db.ts` (see the `lat`/`lon`
   columns). Existing databases must keep working; backfill in the worker if needed.
 - Photo filter state lives in the URL (`tags`, `not`, `range`, `from`, `to`, `q`, `geo`, `collection`, `trip`, `day`). Add new
-  filters to `parseFilter` and `where` in `query.ts` so photos, facets and map queries all honour
+  filters to `parseFilter` and `where` in `query.ts` so photos, facets and map queries all honor
   them.
-- The Photos page is virtualised. `/api/photos/timeline` returns one character per matching photo
+- The Photos page is virtualized. `/api/photos/timeline` returns one character per matching photo
   (`listTimeline` in `query.ts`), `src/lib/timeline.ts` lays the whole grid out from that, and the
   page fetches photo rows from `/api/photos?offset=` only for rows near the viewport. Keep the
   shape encoding in `query.ts` and `timeline.ts` in sync, and `HEAD`/`GAP` in `timeline.ts` in sync
@@ -95,14 +95,14 @@ There is no test suite. Verify changes by running the app and exercising the API
 - A selection on the Photos page is a set of photo ids, which can include photos that aren't
   loaded: shift-click and "Select all" get ids from `/api/photos/ids`. Bulk actions post the ids
   to `/api/photos/tags` and `/api/photos/remove`.
-- Tags the user adds have `photo_tags.manual = 1` and survive the photo being analysed again
+- Tags the user adds have `photo_tags.manual = 1` and survive the photo being analyzed again
   (`clearAnalysis` in `worker.ts`). Only `theme`, `object` and `text` tags are added or removed by
   hand (`tags.ts`). A tag the analysis found and the user removed comes back if the photo is
-  analysed again.
+  analyzed again.
 - Collections are groups of photos the user makes by hand (`collections`, `collection_photos`;
   `src/lib/server/collections.ts`). Starred is the row with id `STARRED` (`src/lib/collections.ts`),
   created with the table; it can't be renamed or deleted, and the star in the shelf toggles a
-  photo's place in it. Membership survives a photo being analysed again and is dropped when the
+  photo's place in it. Membership survives a photo being analyzed again and is dropped when the
   photo is removed from the index. `?collection=<id>` filters the Photos page; changes go through
   `/api/photos/collections`, for one photo or a selection.
 - Trips (`src/lib/server/trips.ts`, the `trips` table) are derived from the photos that have a
@@ -122,7 +122,7 @@ There is no test suite. Verify changes by running the app and exercising the API
   hidden trips out (so the search box and Today do too), `?trip=<id>` still works for one, and the
   Trips page lists them at the bottom with "Show again". The Trips page has two views, kept in
   `localStorage`: the cards, and a timeline (`TripTimeline.svelte`) with a row for each year and
-  each trip a block from its first day to its last, in a colour made from its id, holding frames
+  each trip a block from its first day to its last, in a color made from its id, holding frames
   that each show one of its photos. The blocks are laid out in pixels from the row's width, short
   trips widened to one frame (`TILE`) and moved apart. Every trip's name is under its block, on the first line down with room for it,
   its width measured on a canvas; keep `FRAME`, `LINE` and `EDGE` there in sync
@@ -131,7 +131,7 @@ There is no test suite. Verify changes by running the app and exercising the API
   one the user gave it ("Set location…" on a selection, `SetLocationDialog.svelte`,
   `/api/photos/location`, `positions.ts`) and `folder` for one that came with a suggested trip.
   Only photos without a position from the file can be given one, and the worker keeps a given
-  position when it analyses the photo again unless the file turns out to have its own
+  position when it analyzes the photo again unless the file turns out to have its own
   (`storePosition`). Given positions count for trips, the map and `?geo=` like any other, but not
   for where home is (`homeFinder`). Places are chosen by name with `PlaceSearch.svelte`, from
   `searchPlaces` in `places.ts`: towns, and regions and countries put at their biggest town.
@@ -182,12 +182,12 @@ There is no test suite. Verify changes by running the app and exercising the API
   that doesn't holds up the whole server, which is how a backfill that skipped rows without
   waiting once kept the app from starting.
 - `photos.online_only` is 1 while the file is a zero-byte cloud placeholder. Status `offline`
-  means a placeholder that was never analysed; an analysed photo whose file becomes a placeholder
-  stays `done` and keeps its stored `size` and `mtime`, so downloading it again doesn't re-analyse
+  means a placeholder that was never analyzed; an analyzed photo whose file becomes a placeholder
+  stays `done` and keeps its stored `size` and `mtime`, so downloading it again doesn't re-analyze
   it. Never read the source file of an `online_only` photo; use the thumbnail or cached preview.
 - With Dropbox connected (`src/lib/server/dropbox.ts`, `/api/dropbox`; OAuth with PKCE and a code the
   user pastes, tokens in `settings`), the worker takes `offline` photos under the Dropbox folder
-  once nothing is `pending`: `analyseRemote` downloads the original to `DOWNLOAD_DIR`, analyses it
+  once nothing is `pending`: `analyzeRemote` downloads the original to `DOWNLOAD_DIR`, analyzes it
   and deletes the download, keeping no preview. The downloads run ahead of the helper: `fetch` keeps the next
   `REMOTE_AHEAD` under way or waiting in `DOWNLOAD_DIR`, and logs a `[remote]` line of timings per photo. The row ends up `done` with `online_only = 1`. The
   image endpoint fetches the original again when such a photo is opened (`viewableOriginal`) and
@@ -202,7 +202,7 @@ There is no test suite. Verify changes by running the app and exercising the API
 - Videos (`VIDEO_EXTENSIONS` in `src/lib/video.ts`) are rows in `photos` like any other, told
   apart by extension (`isVideo`, and `IS_VIDEO` in `query.ts` for SQL). A job with `video: true`
   has the helper write the frame one second in as the thumbnail and as the preview in `PREVIEW_DIR`, and
-  return only size, date and position: no tags, faces, text, colours or feature print. The image
+  return only size, date and position: no tags, faces, text, colors or feature print. The image
   endpoint serves that preview, since nothing but the helper can read a frame. The shelf plays a
   video from `/api/photos/<id>/video`: the file itself with range requests (`serveRange`), or for an
   online-only one with Dropbox connected a redirect to a temporary Dropbox link (`temporaryLink`),
@@ -239,7 +239,12 @@ There is no test suite. Verify changes by running the app and exercising the API
   name as a link, and an ellipsis menu with Rename (the name becomes a text box until Enter, a
   click elsewhere or Escape) and, where there is one, Delete, which asks for a second click in the
   menu. Put a card's actions in that menu.
-- UI: plain CSS with the colour tokens defined in `src/routes/+layout.svelte`; support light and
+- American English spelling everywhere: page text, comments, identifiers and these notes (color,
+  analyze, center, license). Two names stay as they are: the `photos.analysed_at` column, which
+  databases already have, and `harbour` in `labels.ts`, which is Vision's own label. The gray color
+  tag was `grey`; `open()` in `db.ts` renames it, and `dominantColors` still takes `grey` from a
+  helper built before the change.
+- UI: plain CSS with the color tokens defined in `src/routes/+layout.svelte`; support light and
   dark. No CSS framework.
 - `bin/`, `models/` and `build/` are generated and git-ignored.
 - The app used to be called Photomap. `db.ts` keeps using `~/Library/Application Support/photomap`

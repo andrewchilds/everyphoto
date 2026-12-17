@@ -30,7 +30,7 @@
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSHumanReadableCopyright</key>
-	<string>MIT licence. The bundled face model (InsightFace buffalo_l) is licensed for non-commercial use.</string>
+	<string>MIT license. The bundled face model (InsightFace buffalo_l) is licensed for non-commercial use.</string>
 	<!-- The web view loads the server over plain HTTP on 127.0.0.1. -->
 	<key>NSAppTransportSecurity</key>
 	<dict>

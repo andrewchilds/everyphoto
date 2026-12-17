@@ -5,7 +5,7 @@ import type { RequestHandler } from './$types';
 
 const run = promisify(execFile);
 
-// Opens the native macOS folder picker and returns the chosen path (null if cancelled).
+// Opens the native macOS folder picker and returns the chosen path (null if canceled).
 export const POST: RequestHandler = async () => {
 	try {
 		const { stdout } = await run('/usr/bin/osascript', [

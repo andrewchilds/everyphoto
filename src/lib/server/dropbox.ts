@@ -1,4 +1,4 @@
-// Dropbox API: fetches the originals of online-only photos, so that they can be analysed without
+// Dropbox API: fetches the originals of online-only photos, so that they can be analyzed without
 // being downloaded into the library folder. It only ever reads: the one scope asked for is
 // files.content.read. The API has no way to change what the desktop app keeps on this Mac.
 

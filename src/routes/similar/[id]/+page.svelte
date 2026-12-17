@@ -117,7 +117,7 @@
 				{:else if result.unscanned > 0}
 					This photo hasn't been prepared for comparison yet. It will be shortly.
 				{:else}
-					This photo can't be compared. Analysing it again from the Library page may help.
+					This photo can't be compared. Analyzing it again from the Library page may help.
 				{/if}
 			</p>
 		{:else if result.photos.length === 0}

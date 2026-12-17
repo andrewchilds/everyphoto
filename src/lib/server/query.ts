@@ -9,7 +9,7 @@ export type PhotoFilter = {
 	not?: number[]; // without any of these tags
 	from?: string; // inclusive, 'YYYY-MM-DD'
 	to?: string; // inclusive, 'YYYY-MM-DD'
-	q?: string; // full-text search over recognised text
+	q?: string; // full-text search over recognized text
 	geo?: { lat: number; lon: number; km: number }; // within km of a point
 	collection?: number; // in this collection
 	trip?: number; // taken during this trip
@@ -256,7 +256,7 @@ export function listMapClusters(
 		id: number; gy: number; gx: number; n: number; clat: number; clon: number;
 	}[];
 	const clusters = new Map<string, MapCluster>();
-	// Radius that covers a whole cell from its centre, for "photos around here" links.
+	// Radius that covers a whole cell from its center, for "photos around here" links.
 	const km = Math.max((cellLat * 111.2 * Math.SQRT2) / 2, 0.05);
 	for (const r of rows) {
 		const key = `${r.gy}:${r.gx}`;

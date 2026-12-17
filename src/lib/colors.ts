@@ -1,4 +1,4 @@
-// Colour tags. The helper reports the share of each photo covered by these named colours;
+// Color tags. The helper reports the share of each photo covered by these named colors;
 // the ones that dominate become tags of type `color`.
 
 /** Name to display swatch. Names match `colorName` in helper/main.swift. */
@@ -13,17 +13,19 @@ export const COLORS: Record<string, string> = {
 	pink: '#ee7fb0',
 	brown: '#8b5e3c',
 	black: '#16171a',
-	grey: '#8e9196',
+	gray: '#8e9196',
 	white: '#ffffff'
 };
 
 // Neutrals fill the background of most photos, so they need a much larger share to count.
-const NEUTRAL = new Set(['brown', 'black', 'grey', 'white']);
+const NEUTRAL = new Set(['brown', 'black', 'gray', 'white']);
 const MIN_SHARE = 0.12;
 const MIN_NEUTRAL_SHARE = 0.4;
 
 export function dominantColors(shares: Record<string, number> | undefined): { name: string; share: number }[] {
 	return Object.entries(shares ?? {})
+		// A helper built before the name changed still says "grey".
+		.map(([name, share]) => [name === 'grey' ? 'gray' : name, share] as const)
 		.filter(([name, share]) => name in COLORS && share >= (NEUTRAL.has(name) ? MIN_NEUTRAL_SHARE : MIN_SHARE))
 		.map(([name, share]) => ({ name, share }));
 }
