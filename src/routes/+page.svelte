@@ -905,12 +905,13 @@
 	let shelfOpen = $derived(openIndex != null && shelfPhoto != null);
 
 	// --- date list beside the scrollbar: a jump target per month, or per year when there are
-	// more months than MONTH_TICKS. Each label sits level with the middle of the scrollbar's
-	// thumb when the page is scrolled to that date. ---
+	// more months than MONTH_TICKS, in a dark strip down the whole window that slides in while
+	// the page scrolls. Each label sits level with the middle of the scrollbar's thumb when the
+	// page is scrolled to that date, with a rule halfway to the next. ---
 	const MONTH_TICKS = 24;
 	const TICK_GAP = 18;
 	let ticks = $derived.by(() => {
-		const top = stuck + 14;
+		const top = 14;
 		const bottom = viewHeight - 14;
 		if (scrollMax < viewHeight || bottom - top < 120) return [];
 		const byMonth = months.length <= MONTH_TICKS;
@@ -923,12 +924,23 @@
 			if (!at) continue;
 			year = m.key.slice(0, 4);
 			const target = Math.min(Math.max(gridTop + rowTop(layout, at.month, at.row) - layout.head - stuck, 0), scrollMax);
-			const level = Math.max(((target + viewHeight / 2) / (scrollMax + viewHeight)) * viewHeight, top);
-			// A label that would overlap the one before moves down a little; one that would have to
-			// move far, or off the bottom, is left out and the one before stands in for it.
-			const y = out.length ? Math.max(level, out[out.length - 1].y + TICK_GAP) : level;
-			if (y - level > 2 * TICK_GAP || y > bottom) continue;
+			const y = Math.max(((target + viewHeight / 2) / (scrollMax + viewHeight)) * viewHeight, top);
 			out.push({ key: m.key, label: byMonth ? monthLabel(m.key, 'short') : year, y, target });
+		}
+		// With more labels than there is room for, evenly spaced ones are kept, the first and the
+		// last among them, and the one before stands in for each that is left out.
+		const fit = Math.floor((bottom - top) / TICK_GAP) + 1;
+		if (out.length > fit) {
+			const all = out.slice();
+			out.length = 0;
+			for (let i = 0; i < fit; i++) out.push(all[Math.round((i * (all.length - 1)) / (fit - 1))]);
+		}
+		// A label that would overlap the one before moves down, and then any pushed off the bottom
+		// move back up, pushing up the ones before them: the oldest dates, a few photos each beside
+		// the years of thousands, all belong in the last few pixels.
+		for (let i = 1; i < out.length; i++) out[i].y = Math.max(out[i].y, out[i - 1].y + TICK_GAP);
+		for (let i = out.length - 1; i >= 0; i--) {
+			out[i].y = Math.min(out[i].y, i === out.length - 1 ? bottom : out[i + 1].y - TICK_GAP);
 		}
 		return out.length > 1 ? out : [];
 	});
@@ -1318,17 +1330,28 @@
 		{/each}
 	</div>
 	{#if ticks.length}
-		<nav class="dates" class:on={scrolling} aria-label="Jump to date" style:--edge="{scrollbar ? 4 : 16}px">
-			{#each ticks as tick (tick.key)}
-				<button
-					type="button"
-					style:top="{tick.y}px"
-					aria-current={tick.key === activeTick ? 'true' : undefined}
-					onclick={() => window.scrollTo(0, tick.target)}
-				>
-					{tick.label}
-				</button>
-			{/each}
+		<!-- An overlay scrollbar is drawn over the strip, so the labels keep clear of it (--pad). -->
+		<nav
+			class="dates"
+			class:on={scrolling}
+			class:wide={months.length <= MONTH_TICKS}
+			aria-label="Jump to date"
+			style:--edge="{scrollbar}px"
+			style:--pad="{scrollbar ? 0 : 12}px"
+		>
+			<div class="rail">
+				{#each ticks as tick, i (tick.key)}
+					{#if i}<span class="rule" style:top="{(ticks[i - 1].y + tick.y) / 2}px"></span>{/if}
+					<button
+						type="button"
+						style:top="{tick.y}px"
+						aria-current={tick.key === activeTick ? 'true' : undefined}
+						onclick={() => window.scrollTo(0, tick.target)}
+					>
+						{tick.label}
+					</button>
+				{/each}
+			</div>
 		</nav>
 	{/if}
 {:else if !loading}
@@ -1639,39 +1662,61 @@
 	.tile .video :global(svg) { fill: currentColor; }
 	/* Face mode: square crops. */
 	.tile.face { width: var(--tile-h, 170px); }
-	/* Jump targets along the right edge, beside the scrollbar; shown while the page scrolls. */
+	/* Jump targets in a dark strip down the right edge of the window, over the header and beside
+	   the scrollbar. The strip slides in while the page scrolls; .dates clips it so that it comes
+	   out from the window's edge, or from under the shelf. Dark in both colour schemes. */
 	.dates {
 		position: fixed;
 		top: 0;
-		right: var(--edge, 16px);
-		z-index: 3;
-		width: 0;
-		opacity: 0;
+		bottom: 0;
+		right: var(--edge, 0px);
+		z-index: 6;
+		width: calc(46px + var(--pad, 0px));
+		overflow: hidden;
 		visibility: hidden;
-		transition: opacity 200ms, visibility 0s 200ms;
+		transition: visibility 0s 220ms;
 	}
-	.dates.on, .dates:hover, .dates:focus-within { opacity: 1; visibility: visible; transition-delay: 0s; }
-	.shelved .dates { right: calc(var(--shelf-w) + 4px); }
+	.dates.wide { width: calc(70px + var(--pad, 0px)); }
+	.dates.on, .dates:hover, .dates:focus-within { visibility: visible; transition-delay: 0s; }
+	.dates .rail {
+		position: absolute;
+		inset: 0;
+		background: rgb(18 19 21 / 0.6);
+		-webkit-backdrop-filter: blur(10px);
+		backdrop-filter: blur(10px);
+		transform: translateX(100%);
+		transition: transform 220ms ease;
+	}
+	.dates.on .rail, .dates:hover .rail, .dates:focus-within .rail { transform: none; }
+	.shelved .dates { right: var(--shelf-w); }
 	@media (max-width: 800px) {
 		.shelved .dates { display: none; }
 	}
 	.dates button {
 		position: absolute;
-		right: 0;
+		left: 0;
+		right: var(--pad, 0px);
 		transform: translateY(-50%);
-		padding: 0 7px;
-		border: 1px solid var(--line);
-		border-radius: 999px;
-		background: var(--surface);
-		color: var(--muted);
-		font-size: 12px;
-		line-height: 16px;
+		padding: 0;
+		border: 0;
+		background: none;
+		color: rgb(255 255 255 / 0.62);
+		font-size: 11px;
+		line-height: 18px;
 		font-variant-numeric: tabular-nums;
+		text-align: center;
 		white-space: nowrap;
 		cursor: pointer;
 	}
-	.dates button:hover { color: var(--fg); background: var(--hover); }
-	.dates button[aria-current] { color: var(--surface); background: var(--accent); border-color: var(--accent); font-weight: 600; }
+	.dates button:hover { color: #fff; }
+	.dates button[aria-current] { color: #fff; font-weight: 700; }
+	.dates .rule {
+		position: absolute;
+		left: 8px;
+		right: calc(var(--pad, 0px) + 8px);
+		height: 1px;
+		background: rgb(255 255 255 / 0.16);
+	}
 	/* The slideshow takes the window under the sticky bars, and makes room for the shelf. */
 	.slides { position: fixed; left: 0; right: 0; bottom: 0; z-index: 1; }
 	.shelved .slides { right: var(--shelf-w); }
