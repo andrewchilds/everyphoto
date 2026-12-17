@@ -33,17 +33,34 @@ function rank(seed: number, id: number): number {
 const shuffled = <T extends { id: number }>(seed: number, items: T[]): T[] =>
 	[...items].sort((a, b) => rank(seed, a.id) - rank(seed, b.id) || a.id - b.id);
 
+/** The first `n` of `shuffled(seed, ids)`, without sorting the rest: Random picks from every photo. */
+function firstShuffled(seed: number, ids: number[], n: number): number[] {
+	const before = (a: { id: number; at: number }, b: { id: number; at: number }) => a.at - b.at || a.id - b.id;
+	const best: { id: number; at: number }[] = [];
+	for (const id of ids) {
+		const item = { id, at: rank(seed, id) };
+		if (best.length === n && before(item, best[n - 1]) >= 0) continue;
+		let i = best.length;
+		while (i > 0 && before(item, best[i - 1]) < 0) i--;
+		best.splice(i, 0, item);
+		if (best.length > n) best.pop();
+	}
+	return best.map((b) => b.id);
+}
+
 /**
  * The day's photos out of those matching `clause`, oldest first, and how many matched. Each photo
  * has its own place in the day's order, so one being added or removed changes at most one pick.
  */
 function slides(seed: number, clause: string, ...args: (string | number)[]): { count: number; photos: Slide[] } {
 	const all = db
-		.prepare(`SELECT p.id, p.taken_at FROM photos p WHERE p.status = 'done' AND NOT ${IS_VIDEO} AND ${clause}`)
-		.all(...args) as Slide[];
-	const photos = shuffled(seed, all)
-		.slice(0, SLIDES)
-		.sort((a, b) => (a.taken_at < b.taken_at ? -1 : a.taken_at > b.taken_at ? 1 : a.id - b.id));
+		.prepare(`SELECT p.id FROM photos p WHERE p.status = 'done' AND NOT ${IS_VIDEO} AND ${clause}`)
+		.pluck()
+		.all(...args) as number[];
+	const picked = firstShuffled(seed, all, SLIDES);
+	const photos = db
+		.prepare(`SELECT id, taken_at FROM photos WHERE id IN (${picked.map(() => '?').join(',')}) ORDER BY taken_at, id`)
+		.all(...picked) as Slide[];
 	return { count: all.length, photos };
 }
 

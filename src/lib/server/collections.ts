@@ -2,7 +2,8 @@ import { db } from './db';
 import { STARRED, type Collection } from '../collections';
 
 const IDS = 'SELECT value FROM json_each(?)';
-const MEMBERS = "collection_photos cp JOIN photos p ON p.id = cp.photo_id AND p.status = 'done'";
+// CROSS JOIN, which keeps the planner from starting at every done photo instead of the collection's.
+const MEMBERS = "collection_photos cp CROSS JOIN photos p ON p.id = cp.photo_id AND p.status = 'done'";
 
 /** Every collection, Starred first, with its photo count and the ids of its newest `covers` photos. */
 export function listCollections(covers = 4): Collection[] {

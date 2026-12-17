@@ -88,7 +88,10 @@ function open(): Database.Database {
 			embedding BLOB
 		);
 		CREATE INDEX IF NOT EXISTS faces_photo ON faces(photo_id);
-		CREATE INDEX IF NOT EXISTS faces_tag ON faces(tag_id);
+		-- A person's faces, best first, with the photo each is in: the People page is answered
+		-- from this alone. A row of the table holds an embedding and fills a page by itself.
+		CREATE INDEX IF NOT EXISTS faces_person ON faces(tag_id, quality DESC, photo_id);
+		DROP INDEX IF EXISTS faces_tag; -- the same without the last two columns
 
 		CREATE VIRTUAL TABLE IF NOT EXISTS photo_text USING fts5(body, tokenize = 'unicode61 remove_diacritics 2');
 

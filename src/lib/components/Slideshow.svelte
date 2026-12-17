@@ -22,6 +22,9 @@
 	let count = $derived(photos.length);
 	let next = $derived((current + 1) % count);
 	let before = $derived((current - 1 + count) % count);
+	// The photo on show has its image, so the ones either side can fetch theirs. Until then they
+	// would only take a share of the connection from it, and of Dropbox for an online-only photo.
+	let settled = $derived(!!ready[photos[current].id]);
 
 	function show(index: number, byHand = false) {
 		if (index === current) return;
@@ -50,9 +53,11 @@
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <div class="show" aria-label={label} aria-roledescription="slideshow" role="group" onmouseenter={() => (hovering = true)} onmouseleave={() => (hovering = false)}>
 	{#each photos as p, i (p.id)}
-		<!-- Only the photo on show, the one under it and the ones either side have their images. -->
-		{#if i === current || i === previous || i === next || i === before}
+		<!-- Only the photo on show, the one under it and, after it has loaded, the ones either side have their images. -->
+		{#if i === current || i === previous || (settled && (i === next || i === before))}
 			<div class="slide" class:on={i === current} class:quick class:was={i === previous && i !== current}>
+				<!-- The thumbnail, at full size, is what shows until the image itself has arrived over it. -->
+				<img class="photo" src="/api/photos/{p.id}/thumb" alt="" />
 				<img
 					class="photo"
 					src={failed[p.id] ? `/api/photos/${p.id}/thumb` : `/api/photos/${p.id}/image`}

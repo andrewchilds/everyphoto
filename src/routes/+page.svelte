@@ -210,10 +210,11 @@
 	const span = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
 
 	function refresh() {
+		// The grid's own requests first: the server answers one at a time, in the order they come.
+		void load();
 		void loadTags();
 		void loadCollections();
 		void loadTrips();
-		void load();
 	}
 
 	/** A photo was removed from the index in the shelf: reload, which leaves the shelf on the next one. */
