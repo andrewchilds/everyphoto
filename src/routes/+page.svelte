@@ -14,6 +14,7 @@
 	import CollectionMenu from '#lib/components/CollectionMenu.svelte';
 	import Dropdown from '#lib/components/Dropdown.svelte';
 	import LocationDialog from '#lib/components/LocationDialog.svelte';
+	import SetLocationDialog from '#lib/components/SetLocationDialog.svelte';
 	import PhotoShelf from '#lib/components/PhotoShelf.svelte';
 	import SlideshowView from '#lib/components/SlideshowView.svelte';
 	import TagChip from '#lib/components/TagChip.svelte';
@@ -499,6 +500,13 @@
 		);
 	}
 
+	/** Whether the dialog that says where the selected photos were taken is open. */
+	let placing = $state(false);
+	function placeChosen(change: { lat: number; lon: number } | { clear: true }) {
+		placing = false;
+		void bulk((ids) => api('/api/photos/location', { ids, ...change }));
+	}
+
 	const chosenTags = () => api<{ tags: Tag[] }>('/api/photos/tags', { ids: [...chosen] });
 
 	// A confirm button replaces the item that had focus, so hand the focus over.
@@ -508,7 +516,7 @@
 
 	/** Escape drops the selection, once nothing else on the page has a use for the key. */
 	function onWindowKey(e: KeyboardEvent) {
-		if (e.key !== 'Escape' || openIndex != null || locationOpen || e.target instanceof HTMLInputElement) return;
+		if (e.key !== 'Escape' || openIndex != null || locationOpen || placing || e.target instanceof HTMLInputElement) return;
 		picked = [];
 		clearChosen();
 		// A key the page leaves alone goes back to the app's window, which plays the alert sound.
@@ -1178,6 +1186,9 @@
 					{/await}
 				{/snippet}
 			</Dropdown>
+			<button class="btn" type="button" disabled={busy} title="Say where these photos were taken, for the ones without a GPS position" onclick={() => (placing = true)}>
+				Set location…
+			</button>
 			<Dropdown ariaLabel="Delete the selected photos" onclose={() => (confirming = null)}>
 				{#snippet label()}Delete{/snippet}
 				{#snippet children(close)}
@@ -1390,6 +1401,9 @@
 
 </div>
 
+{#if placing}
+	<SetLocationDialog ids={[...chosen]} onapply={placeChosen} onclose={() => (placing = false)} />
+{/if}
 {#if locationOpen}
 	<LocationDialog initial={geo} query={query(false)} onapply={applyGeo} onclose={() => (locationOpen = false)} />
 {/if}

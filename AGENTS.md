@@ -105,8 +105,8 @@ There is no test suite. Verify changes by running the app and exercising the API
   photo's place in it. Membership survives a photo being analysed again and is dropped when the
   photo is removed from the index. `?collection=<id>` filters the Photos page; changes go through
   `/api/photos/collections`, for one photo or a selection.
-- Trips (`src/lib/server/trips.ts`, the `trips` table) are derived from the photos that have a GPS
-  position and a date from the file. Home in a given month is the grid cell with photos in the most
+- Trips (`src/lib/server/trips.ts`, the `trips` table) are derived from the photos that have a
+  position, from GPS or given (below), and a date from the file. Home in a given month is the grid cell with photos in the most
   different months of the two years around it, plus any second place there nearly as often; runs of
   photos further than `HOME_KM` from every home are trips if they last `MIN_HOURS` or went
   `DAY_TRIP_KM` away. A trip is the time from its first photo to its last, so `?trip=<id>` matches
@@ -127,6 +127,24 @@ There is no test suite. Verify changes by running the app and exercising the API
   trips widened to one frame (`TILE`) and moved apart. Every trip's name is under its block, on the first line down with room for it,
   its width measured on a canvas; keep `FRAME`, `LINE` and `EDGE` there in sync
   with its CSS.
+- A photo's `lat` and `lon` are from its file unless `photos.geo_src` says otherwise: `manual` for
+  one the user gave it ("Set location…" on a selection, `SetLocationDialog.svelte`,
+  `/api/photos/location`, `positions.ts`) and `folder` for one that came with a suggested trip.
+  Only photos without a position from the file can be given one, and the worker keeps a given
+  position when it analyses the photo again unless the file turns out to have its own
+  (`storePosition`). Given positions count for trips, the map and `?geo=` like any other, but not
+  for where home is (`homeFinder`). Places are chosen by name with `PlaceSearch.svelte`, from
+  `searchPlaces` in `places.ts`: towns, and regions and countries put at their biggest town.
+- "Possible trips" on the Trips page (`TripSuggestions.svelte`, `src/lib/server/suggest.ts`,
+  `/api/trips/suggestions`) are worked out from folder names and nothing else: every folder of
+  photos without a position gets the place its name, or the nearest folder's above it, names
+  (`placesNamed`; the place of that name with the most people, then `cohere` for a run whose
+  other folders agree on somewhere else), and the runs of those that `possibleTrips` in `trips.ts`
+  would call trips are suggested, unless a trip already takes in that time. Nothing is stored
+  until "Create trip": `makeTrip` gives the photos their positions, with the places the user
+  changed in the dialog, the trips are recomputed and the new one gets the folder's name as its
+  `custom_name`. "Not a trip" adds the suggestion's key to `trips.dismissed` in `settings`.
+  Removing the positions ("Set location…", "Remove location") takes the trip away again.
 - Today (`/today`, `src/lib/server/today.ts`, `Slideshow.svelte`) is a set of slideshows picked
   for a day: photos from 1, 3, 5 and 10 years ago (the week around the day when the day itself has
   fewer than `THIN_DAY`), from this day in the years those don't show, one named person, one

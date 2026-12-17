@@ -152,6 +152,12 @@ function open(): Database.Database {
 	}
 	db.exec("CREATE INDEX IF NOT EXISTS photos_print_todo ON photos(id) WHERE print_scanned = 0 AND status = 'done'");
 
+	// Where a position came from when it wasn't read from the file: 'folder', from a place in the
+	// name of the photo's folder (suggest.ts), or 'manual', given by the user. NULL otherwise.
+	if (!cols.includes('geo_src')) {
+		db.exec('ALTER TABLE photos ADD COLUMN geo_src TEXT');
+	}
+
 	// Face crops with more of the photo around the face. 0 for photos whose faces were cropped
 	// tight to the face; the worker crops them again.
 	if (!cols.includes('faces_cropped')) {

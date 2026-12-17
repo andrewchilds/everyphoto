@@ -1,6 +1,6 @@
-// Trips: stretches of time spent away from home, worked out from the photos that have a GPS
-// position. A trip is stored as the time from its first photo to its last, so photos without a
-// position taken in between belong to it too.
+// Trips: stretches of time spent away from home, worked out from the photos that have a position:
+// from GPS, or one the user gave them (positions.ts, suggest.ts). A trip is stored as the time
+// from its first photo to its last, so photos without a position taken in between belong to it too.
 import { db, getSetting, setSetting } from './db';
 import { distanceKm, placeAt, type Place } from './places';
 import type { Trip } from '../trips';
@@ -33,7 +33,18 @@ const SECOND_HOME_MONTHS = 8;
 const HOUR = 3600e3;
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-type Point = { at: string; t: number; month: number; lat: number; lon: number; far: number };
+type Point = {
+	at: string;
+	t: number;
+	month: number;
+	lat: number;
+	lon: number;
+	far: number;
+	/** Whether the position was read from the file. Only those say where home is. */
+	gps: boolean;
+	/** What a point that isn't a photo's stands for (`possibleTrips`). */
+	item?: unknown;
+};
 type Base = { lat: number; lon: number };
 type Found = { start_at: string; end_at: string; name: string; places: string[] };
 
@@ -41,30 +52,36 @@ type Found = { start_at: string; end_at: string; name: string; places: string[] 
 // a photo from a trip in the middle of a week at home. 0,0 is what some cameras write for "unknown".
 const LOCATED = "status = 'done' AND lat IS NOT NULL AND taken_src = 'exif' AND NOT (lat = 0 AND lon = 0)";
 
+const point = (at: string, lat: number, lon: number, gps: boolean, item?: unknown): Point => ({
+	at,
+	t: Date.parse(`${at}Z`),
+	month: Number(at.slice(0, 4)) * 12 + Number(at.slice(5, 7)) - 1,
+	lat,
+	lon,
+	far: Infinity,
+	gps,
+	item
+});
+
 function loadPoints(): Point[] {
 	const rows = db
 		.prepare(
-			`SELECT taken_at, lat, lon FROM photos
+			`SELECT taken_at, lat, lon, geo_src IS NULL FROM photos
 			 WHERE ${LOCATED} ORDER BY taken_at, id`
 		)
 		.raw()
-		.all() as [string, number, number][];
-	return rows.map(([at, lat, lon]) => ({
-		at,
-		t: Date.parse(`${at}Z`),
-		month: Number(at.slice(0, 4)) * 12 + Number(at.slice(5, 7)) - 1,
-		lat,
-		lon,
-		far: Infinity
-	}));
+		.all() as [string, number, number, number][];
+	return rows.map(([at, lat, lon, gps]) => point(at, lat, lon, !!gps));
 }
 
 /**
  * Where home was in a given month: the places the photos keep coming back to. What marks a home
  * is photos in many different months, not many photos or many days, so three weeks away in a
- * year of few photos doesn't pass for one. Returns none when nowhere has enough months.
+ * year of few photos doesn't pass for one. Returns none when nowhere has enough months. Positions
+ * that were given to photos are left out: a guess at where a folder was taken mustn't move home.
  */
-function homeFinder(points: Point[]): (month: number) => Base[] {
+function homeFinder(all: Point[]): (month: number) => Base[] {
+	const points = all.filter((p) => p.gps);
 	type Cell = { y: number; x: number; months: Set<number>; n: number; lat: number; lon: number; around: Cell[] };
 	const cells = new Map<string, Cell>();
 	for (const p of points) {
@@ -261,6 +278,20 @@ function findTrips(): { trips: Found[]; homes: string[] } {
 	};
 }
 
+/**
+ * Which of these would be trips if photos were taken at them: the runs away from home, by the
+ * rules above, of positions that no photo has yet. `at` is a `taken_at`, and they come in order.
+ */
+export function possibleTrips<T extends { at: string; lat: number; lon: number }>(items: T[]): T[][] {
+	const home = homeFinder(loadPoints());
+	return awayRuns(
+		items.map((item) => point(item.at, item.lat, item.lon, false, item)),
+		home
+	)
+		.filter(isTrip)
+		.map((run) => run.map((p) => p.item as T));
+}
+
 type Row = { id: number; start_at: string; end_at: string; name: string; custom_name: string | null; places: string; hidden: number };
 
 /**
@@ -334,6 +365,18 @@ export function listTrips(covers = 4, hidden = false): Trip[] {
 /** The towns counted as home, the latest first. Empty when the photos don't show one. */
 export function tripHomes(): string[] {
 	return JSON.parse(getSetting('trips.homes', '[]')) as string[];
+}
+
+/** The trip that takes in a time, hidden or not, once the trips are up to date. */
+export function tripCovering(taken_at: string): number | null {
+	refreshTrips();
+	return (db.prepare('SELECT id FROM trips WHERE ? BETWEEN start_at AND end_at').pluck().get(taken_at) as number | undefined) ?? null;
+}
+
+/** Every trip's first and last moments, hidden ones too. */
+export function tripSpans(): { start_at: string; end_at: string }[] {
+	refreshTrips();
+	return db.prepare('SELECT start_at, end_at FROM trips').all() as { start_at: string; end_at: string }[];
 }
 
 /** When a trip started and ended, for filtering photos by it. */

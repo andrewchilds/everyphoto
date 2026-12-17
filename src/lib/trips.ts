@@ -20,3 +20,26 @@ const day = (iso: string) => new Date(`${iso.slice(0, 10)}T00:00:00`);
 export function tripDates(trip: Pick<Trip, 'start_at' | 'end_at'>): string {
 	return new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' }).formatRange(day(trip.start_at), day(trip.end_at));
 }
+
+/**
+ * A place found by name: a town, or a region or country put at its biggest town, as `label` says.
+ * `population` is the town's, or that of all the towns in the region or country.
+ */
+export type NamedPlace = { name: string; label: string; lat: number; lon: number; population: number };
+
+/**
+ * A trip that could be made from folders named after places. `stops` are the folders, in the
+ * order their photos were taken, each with the place its name gave, or none. `count` is the
+ * photos in them that have no position.
+ */
+export type TripSuggestion = {
+	key: string;
+	name: string;
+	/** The folder they are all in, or the biggest of them. */
+	folder: string;
+	start_at: string;
+	end_at: string;
+	count: number;
+	covers: number[];
+	stops: { dir: string; folder: string; count: number; start_at: string | null; end_at: string | null; place: NamedPlace | null }[];
+};

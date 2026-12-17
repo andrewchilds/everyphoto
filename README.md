@@ -52,6 +52,11 @@ Everyphoto works out where home is from where your photos keep coming back to, f
 you were away, and names each one after where you went ("Lisbon & Porto 2012"). See them as
 cards or on a timeline with a row for each year, and take the ones that weren't trips off the list.
 
+Older photos have no GPS position, so they make no trips by themselves. Where their folders are
+named after places ("2010 - european vacation/01_rome"), the Trips page offers to make a trip of
+them, with each folder's photos put at the town it names. You can also select photos and say
+where they were taken, by a place's name or a click on a map. The files are not changed.
+
 ![The Trips page](docs/screenshots/trips.jpg)
 
 ## Install

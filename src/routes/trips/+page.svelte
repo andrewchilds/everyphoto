@@ -2,8 +2,9 @@
 	import { onMount } from 'svelte';
 	import { api } from '#lib/client.ts';
 	import CardTitle from '#lib/components/CardTitle.svelte';
+	import TripSuggestions from '#lib/components/TripSuggestions.svelte';
 	import TripTimeline from '#lib/components/TripTimeline.svelte';
-	import { tripDates, type Trip } from '#lib/trips.ts';
+	import { tripDates, type Trip, type TripSuggestion } from '#lib/trips.ts';
 
 	/** Enough photo ids for the timeline to fill a long trip; the cards show four of them. */
 	const COVERS = 60;
@@ -34,11 +35,22 @@
 	let loaded = $state(false);
 	let failed = $state<string | null>(null);
 
+	/** Trips that could be made from folders named after places. */
+	let suggestions = $state<TripSuggestion[]>([]);
+	let suggesting = $state(false);
+
 	async function load() {
 		({ trips, hidden } = await api<{ trips: Trip[]; hidden: Trip[] }>(`/api/trips?covers=${COVERS}`));
 		loaded = true;
 	}
-	onMount(() => load().catch((e) => (failed = e.message)));
+	async function loadSuggestions() {
+		({ suggestions } = await api<{ suggestions: TripSuggestion[] }>('/api/trips/suggestions'));
+	}
+	onMount(() => {
+		load().catch((e) => (failed = e.message));
+		// The page does without them if they can't be had.
+		loadSuggestions().catch(() => {});
+	});
 
 	// Latest first, as the trips are.
 	let years = $derived.by(() => {
@@ -95,11 +107,19 @@
 			{/each}
 		</div>
 	{/if}
+	{#if suggestions.length}
+		<button class="btn possible" type="button" onclick={() => (suggesting = true)}>
+			{suggestions.length} possible {suggestions.length === 1 ? 'trip' : 'trips'} found in folder names
+		</button>
+	{/if}
 </div>
+{#if suggesting}
+	<TripSuggestions {suggestions} onchange={() => Promise.all([load(), loadSuggestions()]).then(() => {})} onclose={() => (suggesting = false)} />
+{/if}
 {#if failed}<p class="error">{failed}</p>{/if}
 
 {#if loaded && !trips.length && !hidden.length}
-	<p class="muted">No trips found yet. They are worked out from photos with a GPS position, so there are none until some are indexed.</p>
+	<p class="muted">No trips found yet. They are worked out from photos with a position, so there are none until some are indexed.</p>
 {/if}
 
 {#if view === 'timeline'}
@@ -158,6 +178,7 @@
 	.segments button:hover { background: var(--hover); }
 	.segments button[aria-pressed='true'] { background: var(--accent); color: #fff; }
 	.segments button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+	.possible { margin-left: auto; border-color: var(--trip); color: var(--trip); }
 	h2 { font-variant-numeric: tabular-nums; }
 	.hidden { margin-top: 32px; font-size: 13px; }
 	.hidden summary { cursor: pointer; width: fit-content; }

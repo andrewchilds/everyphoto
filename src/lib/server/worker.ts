@@ -285,7 +285,6 @@ class Worker {
 			"SELECT id, path FROM photos WHERE status = 'pending' ORDER BY taken_at DESC LIMIT 1"
 		);
 		const geoBackfill = db.prepare("SELECT id, path FROM photos WHERE status = 'done' AND geo_scanned = 0 AND online_only = 0 LIMIT 1");
-		const setGeo = db.prepare('UPDATE photos SET lat = ?, lon = ?, geo_scanned = 1 WHERE id = ?');
 		const colorBackfill = db.prepare("SELECT id, path FROM photos WHERE status = 'done' AND color_scanned = 0 LIMIT 1");
 		const printBackfill = db.prepare(
 			"SELECT id, path, online_only FROM photos WHERE status = 'done' AND print_scanned = 0 LIMIT 1"
@@ -312,9 +311,9 @@ class Worker {
 				this.current = old.path;
 				try {
 					const r = await this.runHelper(old, 'metaOnly');
-					setGeo.run(r.ok ? (r.lat ?? null) : null, r.ok ? (r.lon ?? null) : null, old.id);
+					storePosition(old.id, r.ok ? r.lat : undefined, r.ok ? r.lon : undefined);
 				} catch {
-					setGeo.run(null, null, old.id);
+					storePosition(old.id, undefined, undefined);
 					this.stopHelper();
 				}
 				continue;
@@ -647,17 +646,16 @@ class Worker {
 				db.prepare("UPDATE photos SET taken_at = ?, taken_src = 'exif' WHERE id = ?").run(r.takenAt, photo.id);
 			}
 			db.prepare(
-				"UPDATE photos SET status = 'done', error = NULL, width = ?, height = ?, lat = ?, lon = ?, geo_scanned = 1, color_scanned = 1, print_scanned = ?, faces_cropped = ?, analysed_at = datetime('now') WHERE id = ?"
+				"UPDATE photos SET status = 'done', error = NULL, width = ?, height = ?, color_scanned = 1, print_scanned = ?, faces_cropped = ?, analysed_at = datetime('now') WHERE id = ?"
 			).run(
 				r.width ?? null,
 				r.height ?? null,
-				r.lat ?? null,
-				r.lon ?? null,
 				isVideo(photo.path) ? 1 : 0,
 				// An older helper's crops are tight to the face, and are left for the backfill.
 				r.wideFaces || !r.faces?.length ? 1 : 0,
 				photo.id
 			);
+			storePosition(photo.id, r.lat, r.lon);
 			// Without a print (an older helper, or Vision gave none) it is left for the backfill.
 			// A video gets none, so it never shows up in Find similar.
 			if (r.print) storePrint(photo.id, r.print);
@@ -666,6 +664,16 @@ class Worker {
 }
 
 /** Replace a photo's colour tags and mark it colour-scanned. */
+/**
+ * Keep the position read from a photo's file. One the photo was given instead, by the user or
+ * from its folder's name (`geo_src`), stays unless the file turns out to have its own.
+ */
+function storePosition(id: number, lat: number | undefined, lon: number | undefined) {
+	if (lat != null && lon != null) db.prepare('UPDATE photos SET lat = ?, lon = ?, geo_src = NULL WHERE id = ?').run(lat, lon, id);
+	else db.prepare('UPDATE photos SET lat = NULL, lon = NULL WHERE id = ? AND geo_src IS NULL').run(id);
+	db.prepare('UPDATE photos SET geo_scanned = 1 WHERE id = ?').run(id);
+}
+
 function storeColors(id: number, colors: HelperResult['colors']) {
 	db.transaction(() => {
 		if (isRemoved(id)) return;
