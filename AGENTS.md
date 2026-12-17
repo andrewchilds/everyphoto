@@ -77,9 +77,12 @@ There is no test suite. Verify changes by running the app and exercising the API
   `view=faces` changes the query; `view=slideshow` doesn't, so the page reloads on a change to
   `filterKey` (the query string it sends), not to the URL. The slideshow (`SlideshowView.svelte`)
   replaces the grid with a dark stage fixed under the filter bar: the photo at `slideIndex` fading
-  in over the one before, its thumbnail shown at full size until `/api/photos/<id>/image` arrives,
+  in over the one before (a step to a neighbor made by hand slides it in from that side as well; the
+  slideshow's own changes and jumps only fade), its thumbnail shown at full size until `/api/photos/<id>/image` arrives,
   and a strip of thumbnails laid out by index (`THUMB`/`STEP`, in sync with its CSS) that draws only
-  the ones near the part on screen. It reads the same chunks as the grid through `photoAt` and
+  the ones near the part on screen. Next to play and pause is the time
+  each photo stays up (`SPEEDS`, kept in `localStorage`): a select lying unseen over a label that
+  counts down to the next photo. It reads the same chunks as the grid through `photoAt` and
   `ensureRange`, and fetches the image of the photo on show and the next one only. With the shelf
   open, `openIndex` and `slideIndex` move together (`showSlide`) and the slideshow waits. Leaving
   it scrolls the grid to the photo it was on (`returnTo`). `?photo=<id>` with `view=slideshow`
@@ -156,8 +159,8 @@ There is no test suite. Verify changes by running the app and exercising the API
   sits that change out. A click on a slideshow's photo opens the section's `href` (the Photos page filtered
   to what it was picked from; `?day=` for On This Day) with `view=slideshow&photo=<id>`. The Photos page
   shows everything the filter matches, so more than the section counts: videos, and for On This Day
-  the years that have a slideshow of their own. A slideshow loads `/api/photos/<id>/image` for the photo on show and the ones either side only,
-  which for an online-only photo with Dropbox connected downloads the original.
+  the years that have a slideshow of their own. A slideshow shows a photo's thumbnail until `/api/photos/<id>/image` arrives over it, and loads that for the photo on show
+  and, once it has arrived, the ones either side only; for an online-only photo with Dropbox connected it downloads the original.
 - "Find similar" on a collection (`/collections/<id>/similar`, `src/lib/server/similar.ts`) ranks
   the photos outside it by cosine similarity to the member each is most like, using Vision feature
   prints: unit-length float32 vectors in `photo_prints`, one per photo. The helper always takes a
@@ -169,7 +172,10 @@ There is no test suite. Verify changes by running the app and exercising the API
   `/api/photos/<id>/similar`); both go through `nearest`. The shelf leaves the button out for a
   video, which has no print.
 - People are tags of type `person`; `faces.tag_id` is the source of truth and `photo_tags` person
-  rows are derived from it. Call `invalidateCentroids()` after any change to face assignments.
+  rows are derived from it. A row of `faces` holds an embedding and fills a database page, so a
+  query over many faces should be answered from an index alone, as `listPeople` is from
+  `faces_person`. A card on the People page shows a person's best face with three more in a
+  column beside it. Call `invalidateCentroids()` after any change to face assignments.
   While the Photos page's filter has a person nobody has named (`auto = 1`), a form above the
   grid names them through `/api/people/<id>`; a name that is already somebody's merges the two,
   and the filter follows to the person that is left.

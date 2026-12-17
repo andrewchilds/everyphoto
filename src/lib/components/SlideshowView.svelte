@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import Info from '@lucide/svelte/icons/info';
@@ -9,7 +10,8 @@
 	import { formatDate, type Photo } from '#lib/client.ts';
 
 	// The Photos page's result set shown one photo at a time on a dark stage, each fading in over
-	// the one before, with a strip of thumbnails underneath. It fills its container.
+	// the one before, or sliding in from the side it was asked for from, with a strip of thumbnails
+	// underneath. It fills its container.
 	let {
 		index,
 		count,
@@ -34,19 +36,47 @@
 		onstar: (photo: Photo) => void;
 	} = $props();
 
-	/** How long a photo stays up once its full-size image has arrived. */
-	const HOLD = 5000;
+	/** How long a photo can stay up once its full-size image has arrived, in seconds; the user picks. */
+	const SPEEDS = [3, 5, 10, 30, 60];
+	const SPEED_KEY = 'everyphoto.slideshowSpeed';
 	/** A thumbnail in the strip is a square this big, one every STEP pixels. Both match the CSS. */
 	const THUMB = 56;
 	const STEP = 60;
 
 	let playing = $state(true);
+	let speed = $state(storedSpeed());
+	// Milliseconds until the slideshow moves on, counted down in the speed menu's label.
+	let left = $state(0);
+
+	function storedSpeed(): number {
+		try {
+			const n = Number(localStorage.getItem(SPEED_KEY));
+			if (SPEEDS.includes(n)) return n;
+		} catch {
+			// no storage: the default
+		}
+		return 5;
+	}
+
+	function setSpeed(n: number) {
+		speed = n;
+		try {
+			localStorage.setItem(SPEED_KEY, String(n));
+		} catch {
+			// not kept
+		}
+	}
 	// The last change was the slideshow's own, which fades slower than one made by hand.
 	let slow = $state(false);
 	// The photo on show and the one it is fading in over. The one on show stays until the photo at
 	// `index` has been loaded, so a jump to a part of the results not fetched yet doesn't blank it.
 	let current = $state.raw<Photo>();
 	let previous = $state.raw<Photo>();
+	// Which way the last change went when it was a step to a neighbor made by hand (an arrow, an
+	// arrow key, here or in the shelf, or the thumbnail next door): 1 forward, -1 back. The photo
+	// slides in from that side. 0 for anything else, which only fades.
+	let dir = $state(0);
+	let shown = 0; // the index of `current`
 	// Photos whose full-size image has arrived, and those where it failed and the thumbnail stands in.
 	let loaded = $state<Record<number, true>>({});
 	let failed = $state<Record<number, true>>({});
@@ -55,8 +85,13 @@
 		const photo = photoAt(index);
 		if (!photo) return;
 		untrack(() => {
-			if (photo.id !== current?.id) previous = current;
+			if (photo.id !== current?.id) {
+				previous = current;
+				const step = index - shown;
+				dir = current && !(slow && !held) && Math.abs(step) === 1 ? step : 0;
+			}
 			current = photo;
+			shown = index;
 		});
 	});
 
@@ -83,13 +118,21 @@
 		void ensure(index - 2, index + 2);
 	});
 
-	// Move on HOLD after the photo on show is there in full; the last photo is followed by the first.
+	// Move on `speed` seconds after the photo on show is there in full; the last photo is followed
+	// by the first. Anything that holds it up, or a change of speed, starts the count again.
 	$effect(() => {
+		const hold = speed * 1000;
+		left = hold;
 		if (!playing || held || count < 2 || !current || waiting) return;
 		if (photoAt(index)?.id !== current.id) return;
 		const next = (index + 1) % count;
-		const timer = setTimeout(() => go(next, true), HOLD);
-		return () => clearTimeout(timer);
+		const end = performance.now() + hold;
+		const timer = setTimeout(() => go(next, true), hold);
+		const tick = setInterval(() => (left = Math.max(0, end - performance.now())), 100);
+		return () => {
+			clearTimeout(timer);
+			clearInterval(tick);
+		};
 	});
 
 	function onkey(e: KeyboardEvent) {
@@ -150,7 +193,7 @@
 	<div class="stage">
 		{#each slides as slide (slide.photo.id)}
 			{@const id = slide.photo.id}
-			<div class="slide {slide.role}" class:slow={slow && !held}>
+			<div class="slide {slide.role}" class:slow={slow && !held && !dir} class:fwd={dir === 1} class:back={dir === -1}>
 				<!-- The thumbnail, at full size, is what shows until the image itself has arrived over it. -->
 				<img class="rough" src="/api/photos/{id}/thumb" alt="" />
 				{#if !failed[id]}
@@ -179,9 +222,19 @@
 	</div>
 
 	<div class="bar">
-		<button class="tool" type="button" aria-label={playing ? 'Pause' : 'Play'} title={playing ? 'Pause (Space)' : 'Play (Space)'} onclick={() => (playing = !playing)}>
+		<button class="tool play" type="button" aria-label={playing ? 'Pause' : 'Play'} title={playing ? 'Pause (Space)' : 'Play (Space)'} onclick={() => (playing = !playing)}>
 			{#if playing}<Pause size={16} aria-hidden="true" />{:else}<Play size={16} aria-hidden="true" />{/if}
 		</button>
+		<!-- The label counts down to the next photo; the menu itself is a select lying unseen over it. -->
+		<span class="speed" title="Time on each photo">
+			<span class="left" aria-hidden="true">{Math.max(1, Math.ceil(left / 1000))}s</span>
+			<ChevronDown size={14} aria-hidden="true" />
+			<select aria-label="Time on each photo" value={speed} onchange={(e) => setSpeed(Number(e.currentTarget.value))}>
+				{#each SPEEDS as n (n)}
+					<option value={n}>{n} seconds</option>
+				{/each}
+			</select>
+		</span>
 		<span class="when">{current ? formatDate(current.taken_at) : ''}</span>
 		<span class="n">{(index + 1).toLocaleString()} / {count.toLocaleString()}</span>
 		{#if current}
@@ -232,6 +285,18 @@
 	.slide.on.slow { animation: appear 1.2s ease-in-out; }
 	@keyframes appear {
 		from { opacity: 0; }
+	}
+	/* A step to the next photo or the one before: the new one comes in from that side as the old
+	   one leaves by the other. */
+	.slide.fwd { --shift: 48px; }
+	.slide.back { --shift: -48px; }
+	.slide.on:is(.fwd, .back) { animation: enter 300ms ease-out; }
+	.slide.was:is(.fwd, .back) { animation: leave 300ms ease-out forwards; }
+	@keyframes enter {
+		from { opacity: 0; translate: var(--shift) 0; }
+	}
+	@keyframes leave {
+		to { opacity: 0; translate: calc(-1 * var(--shift)) 0; }
 	}
 	.slide img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 	.full { opacity: 0; transition: opacity 250ms; }
@@ -294,6 +359,22 @@
 		cursor: pointer;
 	}
 	.tool:hover { background: rgb(255 255 255 / 0.12); }
+	.play :global(svg) { fill: currentColor; }
+	.speed {
+		position: relative;
+		display: flex;
+		align-items: center;
+		gap: 2px;
+		height: 30px;
+		padding: 0 6px;
+		border-radius: 6px;
+		color: #9a9ea6;
+		font-variant-numeric: tabular-nums;
+	}
+	.speed:hover { background: rgb(255 255 255 / 0.12); color: inherit; }
+	.speed:has(:focus-visible) { outline: 2px solid #86a8ff; }
+	.left { min-width: 3ch; text-align: right; }
+	.speed select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 	.tool[aria-pressed='true'] { background: rgb(255 255 255 / 0.16); }
 	.star[aria-pressed='true'] { background: none; color: #ffcc33; }
 	.star[aria-pressed='true']:hover { background: rgb(255 255 255 / 0.12); }
@@ -321,7 +402,7 @@
 	.thumb[aria-current] { outline: 2px solid #fff; outline-offset: -2px; }
 	.thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
 	@media (prefers-reduced-motion: reduce) {
-		.slide.on, .slide.on.slow { animation: none; }
+		.slide.on, .slide.on.slow, .slide.on:is(.fwd, .back), .slide.was:is(.fwd, .back) { animation: none; }
 		.full { transition: none; }
 	}
 </style>
