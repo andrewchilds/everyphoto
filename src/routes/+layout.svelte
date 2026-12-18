@@ -50,7 +50,7 @@
 		}
 	];
 	// A page under one of the links, like a collection's Find similar, keeps that link lit.
-	const current = (href: string) => (href === '/' ? page.url.pathname === '/' || page.url.pathname.startsWith('/similar') : page.url.pathname.startsWith(href));
+	const current = (href: string) => (href === '/' ? page.url.pathname === '/' : page.url.pathname.startsWith(href));
 
 	// In a narrow window the sidebar is a bar across the top, in sync with the media query below.
 	const NARROW = '(max-width: 760px)';

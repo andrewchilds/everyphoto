@@ -61,9 +61,17 @@ There is no test suite. Verify changes by running the app and exercising the API
   `db.ts` (schema, SQL functions) or the worker loop need a server restart to take effect.
 - Schema changes: add an idempotent migration in `open()` in `db.ts` (see the `lat`/`lon`
   columns). Existing databases must keep working; backfill in the worker if needed.
-- Photo filter state lives in the URL (`tags`, `not`, `range`, `from`, `to`, `q`, `geo`, `collection`, `trip`, `day`). Add new
+- Photo filter state lives in the URL (`tags`, `not`, `range`, `from`, `to`, `q`, `geo`, `collection`, `trip`, `day`, `similar`). Add new
   filters to `parseFilter` and `where` in `query.ts` so photos, facets and map queries all honor
-  them.
+  them. `parseFilter` is async, because of `similar`.
+- `?sort=` is the order of the results (`SORTS` and `sortFor` in `timeline.ts`, `order` in
+  `query.ts`): `newest` and `oldest` by `taken_at`, `size` by file size, and `closest`, by likeness
+  to the `similar` filter's photo, which is offered only with that filter and is the order then
+  unless another is asked for. Without `similar` the default is `newest`. The Sort menu in the view
+  bar leaves the default out of the URL. `listPhotos`, `listPhotoIds` and `listTimeline` all order
+  with `order`, so an index means the same photo in each; keep it that way. An order that isn't by
+  date has no months: the outline is one group, `all`, and the page shows no headings, Group menu
+  or date list.
 - The Photos page is virtualized. `/api/photos/timeline` returns one character per matching photo
   (`listTimeline` in `query.ts`), `src/lib/timeline.ts` lays the whole grid out from that, and the
   page fetches photo rows from `/api/photos?offset=` only for rows near the viewport. Keep the
@@ -74,7 +82,7 @@ There is no test suite. Verify changes by running the app and exercising the API
   in the result set, so anything that changes the result set must go through `load()`.
 - The Photos page has two bars that stay at the top: the search row (`.filters`: the Filter menu,
   with Date and Color opening beside it and Location… opening the dialog, then the search box),
-  and under it the view bar (`.viewbar`: the count, Group, the thumbnail size and the three view
+  and under it the view bar (`.viewbar`: the count, Sort, Group, the thumbnail size and the three view
   buttons). The "Narrow by" chips between them scroll away. The grid's sticky headings and the
   slideshow start below both (`barsHeight`).
 - The Photos page has three views, chosen with the buttons in the view bar and kept in `?view=`: the photo grid
@@ -179,10 +187,15 @@ There is no test suite. Verify changes by running the app and exercising the API
   print from a thumbnail-sized image, so prints made during analysis and prints backfilled from
   stored thumbnails (`print_scanned`, `printOnly` jobs) are comparable; keep it that way, and keep
   the request's revision pinned. The search is brute force in JS, with large collections thinned
-  to `MAX_SEEDS` members. "Visually similar photos" under See also in the shelf opens
-  `/similar/<photo id>`, the same ranking against one photo (`similarToPhoto`,
-  `/api/photos/<id>/similar`); both go through `nearest`. The shelf leaves the button out for a
-  video, which has no print.
+  to `MAX_SEEDS` members. "Visually similar photos" under See also in the shelf opens the Photos
+  page with `?similar=<photo id>`, a filter like any other, shown as a chip with the photo's
+  thumbnail: the photo itself and the ones that look like it (`similarTo`), which are those that
+  score `MIN_SCORE` or more against it, at least the closest `AT_LEAST` and at most `AT_MOST`.
+  The same search (`rank`) as Find similar. The results are closest first unless `?sort=` says otherwise.
+  `parseFilter` waits for the matches and `where` takes their ids as a JSON array; they are kept
+  for `KEEP_MS`, since one page load asks for them several times. `/api/photos/timeline` adds
+  `similar`, which says whether the photo has a print and how many photos are still without one.
+  The shelf leaves the button out for a video, which has no print.
 - People are tags of type `person`; `faces.tag_id` is the source of truth and `photo_tags` person
   rows are derived from it. A row of `faces` holds an embedding and fills a database page, so a
   query over many faces should be answered from an index alone, as `listPeople` is from
