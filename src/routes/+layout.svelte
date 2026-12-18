@@ -11,6 +11,7 @@
 	import Tag from '@lucide/svelte/icons/tag';
 	import User from '@lucide/svelte/icons/user';
 	import { page } from '$app/state';
+	import favicon from '#lib/assets/favicon.svg';
 	import { indexing, startStatusPolling } from '#lib/status.svelte.ts';
 	import type { LayoutProps } from './$types';
 
@@ -67,17 +68,27 @@
 	let total = $derived(s ? s.counts.pending + s.counts.done + s.counts.error : 0);
 </script>
 
-<svelte:head><title>Everyphoto</title></svelte:head>
+<svelte:head><title>Everyphoto</title><link rel="icon" type="image/svg+xml" href={favicon} /></svelte:head>
 
 <!-- Pages with their own sticky or fixed bars keep clear of the navigation with --header-h and --sidebar-w. -->
 <div class="app" style="--header-h: {narrow ? navHeight : 0}px; --sidebar-w: {narrow ? 0 : navWidth}px">
 	<nav aria-label="Main" bind:offsetHeight={navHeight} bind:offsetWidth={navWidth}>
 		<a class="brand" href="/">
 			<span class="logo">
-				<svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" stroke="var(--accent)" stroke-width="1" stroke-linejoin="round">
-					<rect x="7.5" y="5.5" width="9" height="12" rx="2" fill="#9CC5B6" transform="rotate(-24 12 21)" />
-					<rect x="7.5" y="5.5" width="9" height="12" rx="2" fill="#D3E6DE" />
-					<rect x="7.5" y="5.5" width="9" height="12" rx="2" fill="#FFFFFF" transform="rotate(24 12 21)" />
+				<!-- Three photos thrown in a pile; app/icon.swift draws the same ones for the app icon. -->
+				<svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24">
+					<g transform="translate(10.4 8.6) rotate(-13)">
+						<rect x="-7" y="-5.25" width="14" height="10.5" rx="0.9" fill="#FFFFFF" stroke="var(--accent)" stroke-width="0.6" />
+						<rect x="-5.9" y="-4.15" width="11.8" height="8.3" rx="0.3" fill="#7FB3A0" />
+					</g>
+					<g transform="translate(15.2 12.2) rotate(12)">
+						<rect x="-5.25" y="-7" width="10.5" height="14" rx="0.9" fill="#FFFFFF" stroke="var(--accent)" stroke-width="0.6" />
+						<rect x="-4.15" y="-5.9" width="8.3" height="11.8" rx="0.3" fill="#A9D0C2" />
+					</g>
+					<g transform="translate(10.6 15.6) rotate(-4)">
+						<rect x="-7" y="-5.25" width="14" height="10.5" rx="0.9" fill="#FFFFFF" stroke="var(--accent)" stroke-width="0.6" />
+						<rect x="-5.9" y="-4.15" width="11.8" height="8.3" rx="0.3" fill="#2F8F74" />
+					</g>
 				</svg>
 			</span>
 			Everyphoto

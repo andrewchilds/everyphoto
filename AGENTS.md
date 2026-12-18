@@ -273,6 +273,9 @@ There is no test suite. Verify changes by running the app and exercising the API
   Photos page with what was typed as `?q=`.
 - `TagChip.svelte` is a pill with the tag's name and no type: `soft` for a filter in effect or a
   tag a photo has, an icon for a collection, trip, date or place, and `face` for a person's face.
+- The logo is three photos thrown in a pile, two landscape and one portrait, drawn three times
+  from the same numbers: the sidebar's SVG in `+layout.svelte`, `src/lib/assets/favicon.svg` and
+  `app/icon.swift`, which makes the app's icon at build time. Change them together.
 - `bin/`, `models/` and `build/` are generated and git-ignored.
 - The app used to be called Photomap. `db.ts` keeps using `~/Library/Application Support/photomap`
   and `photomap.db` when they exist and still reads `PHOTOMAP_DATA`, and `+layout.svelte` moves the old `photomap.*` `localStorage`
