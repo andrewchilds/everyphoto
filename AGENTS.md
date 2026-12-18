@@ -208,8 +208,10 @@ There is no test suite. Verify changes by running the app and exercising the API
   face model reads, which is never stored, and the one in `FACE_DIR` that the pages show, the same
   with `facePad` pixels more on every side. Faces cropped before that (`photos.faces_cropped = 0`)
   are cropped again by the worker from the photo itself with a `facesOnly` job, which gives Vision
-  the stored boxes. An online-only photo keeps the tight crops and the flag, so it is cropped
-  again if its file is downloaded. Every pass of the worker's loop has to `await` something: one
+  the stored boxes. An online-only photo in the Dropbox folder is cropped again the same way once
+  nothing is `pending` or `offline`, from a download of its original that is then deleted
+  (`recropRemote`); without Dropbox connected it keeps the tight crops and the flag, so it is
+  cropped again if its file is downloaded. Every pass of the worker's loop has to `await` something: one
   that doesn't holds up the whole server, which is how a backfill that skipped rows without
   waiting once kept the app from starting.
 - `photos.online_only` is 1 while the file is a zero-byte cloud placeholder. Status `offline`
