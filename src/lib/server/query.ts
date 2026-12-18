@@ -331,7 +331,8 @@ export function listPeople() {
 			 GROUP BY t.id ORDER BY t.auto, photos DESC, t.name`
 		)
 		.all() as { id: number; name: string; auto: number; photos: number; faces: number; samples?: number[] }[];
-	// The best face and three more, which is what a card on the People page shows.
+	// The best face and three more: a card on the People page shows the first for someone with a
+	// name and all four for someone without.
 	const sample = db.prepare('SELECT id FROM faces WHERE tag_id = ? ORDER BY quality DESC LIMIT 4');
 	for (const p of people) p.samples = (sample.all(p.id) as { id: number }[]).map((r) => r.id);
 	return people;

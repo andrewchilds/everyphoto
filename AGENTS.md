@@ -174,8 +174,8 @@ There is no test suite. Verify changes by running the app and exercising the API
 - People are tags of type `person`; `faces.tag_id` is the source of truth and `photo_tags` person
   rows are derived from it. A row of `faces` holds an embedding and fills a database page, so a
   query over many faces should be answered from an index alone, as `listPeople` is from
-  `faces_person`. A card on the People page shows a person's best face with three more in a
-  column beside it. Call `invalidateCentroids()` after any change to face assignments.
+  `faces_person`. A card on the People page is a square: a named person's best face, or for an
+  unnamed one their best four in a 2x2 grid (the best alone when there are fewer than four). Call `invalidateCentroids()` after any change to face assignments.
   While the Photos page's filter has a person nobody has named (`auto = 1`), a form above the
   grid names them through `/api/people/<id>`; a name that is already somebody's merges the two,
   and the filter follows to the person that is left.

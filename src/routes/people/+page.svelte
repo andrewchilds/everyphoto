@@ -42,9 +42,10 @@
 {#snippet card(person: Person)}
 	<li class="card">
 		<a class="samples" href="/?tags={person.id}" aria-label="Photos of {person.name}">
-			<!-- Their best face, and a column of up to three more beside it. -->
-			{#each person.samples as face, i}
-				<img class:main={i === 0} src="/api/faces/{face}" alt="" loading="lazy" />
+			<!-- Someone with a name gets their best face. Someone without gets four, to tell who it is,
+			     or the best one alone when there aren't four. -->
+			{#each person.auto && person.samples.length >= 4 ? person.samples.slice(0, 4) : person.samples.slice(0, 1) as face (face)}
+				<img src="/api/faces/{face}" alt="" loading="lazy" />
 			{/each}
 		</a>
 		<CardTitle
@@ -96,10 +97,10 @@
 	.intro { max-width: 70ch; }
 	.cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 16px; }
 	.card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px; display: grid; gap: 8px; align-content: start; }
-	/* The main face is a square three rows high, so the three beside it come out square too, but for the gaps. */
-	.samples { display: grid; grid-template-columns: 3fr 1fr; grid-template-rows: repeat(3, 1fr); gap: 3px; }
-	.samples img { width: 100%; height: 100%; min-height: 0; object-fit: cover; border-radius: 4px; display: block; }
-	.samples .main { grid-row: 1 / -1; height: auto; aspect-ratio: 1; }
+	/* A square: one face fills it, four make a 2x2 grid. */
+	.samples { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 3px; aspect-ratio: 1; }
+	.samples img { width: 100%; height: 100%; object-fit: cover; border-radius: 4px; display: block; }
+	.samples img:only-child { grid-area: 1 / 1 / -1 / -1; }
 	.count { font-size: 13px; }
 	.unnamed-head { display: flex; align-items: baseline; gap: 16px; margin-top: 24px; }
 	.unnamed-head h2 { margin: 0 0 8px; }
