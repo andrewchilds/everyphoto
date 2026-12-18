@@ -1,7 +1,7 @@
 <h1>
 	<picture>
 		<source media="(prefers-color-scheme: dark)" srcset="docs/wordmark-dark.svg">
-		<img src="docs/wordmark.svg" width="219" height="48" alt="Everyphoto">
+		<img src="docs/wordmark.svg" width="292" height="64" alt="Everyphoto">
 	</picture>
 </h1>
 
