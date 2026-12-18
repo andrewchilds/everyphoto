@@ -293,7 +293,10 @@ class Worker {
 			// Named, because the planner otherwise walks every done photo through photos_status.
 			"SELECT id, path FROM photos INDEXED BY photos_faces_recrop WHERE status = 'done' AND faces_cropped = 0 AND online_only = 0 LIMIT 1"
 		);
-		const facesOf = db.prepare('SELECT idx, x, y, w, h FROM faces WHERE photo_id = ?');
+		// The same for placeholders in the Dropbox folder, whose originals are fetched for it.
+		const remoteFaceBackfill = db.prepare(
+			"SELECT id, path FROM photos INDEXED BY photos_faces_recrop_remote WHERE status = 'done' AND faces_cropped = 0 AND online_only = 1 AND substr(path, 1, ?) = ? ORDER BY id LIMIT ?"
+		);
 		const setFacesCropped = db.prepare('UPDATE photos SET faces_cropped = 1 WHERE id = ?');
 		// Placeholders in the Dropbox folder, which can be fetched through the API instead.
 		const nextRemote = db.prepare(
@@ -365,34 +368,15 @@ class Worker {
 				continue;
 			}
 			// Face crops from before they had room around the face, cropped again from the photo
-			// itself. An online-only photo keeps the crops it has, and its turn comes if the file
-			// is downloaded again.
-			const tight = this.helperOutdated || this.tightHelper ? undefined : (faceBackfill.get() as PhotoRow | undefined);
+			// itself. The online-only ones wait for everything else, further down.
+			const canRecrop = !this.helperOutdated && !this.tightHelper;
+			const tight = canRecrop ? (faceBackfill.get() as PhotoRow | undefined) : undefined;
 			if (tight) {
 				this.current = tight.path;
-				const faces = existsSync(tight.path) ? facesOf.all(tight.id) : [];
-				if (!faces.length) {
+				if (!existsSync(tight.path)) {
 					// Nothing to wait for, and many of these in a row must not hold up the server.
 					await new Promise((r) => setImmediate(r));
-				} else {
-					try {
-						const r = await this.runHelper(tight, 'facesOnly', {
-							faceDir: FACE_DIR,
-							faces: (faces as { idx: number; x: number; y: number; w: number; h: number }[]).map((f) => ({
-								index: f.idx,
-								bbox: [f.x, f.y, f.w, f.h]
-							}))
-						});
-						if (r.ok && r.recropped === undefined) {
-							// An older helper ignores facesOnly and answers with a full analysis.
-							this.tightHelper = true;
-							this.lastError = 'The helper is out of date: run pnpm build:helper and restart to widen the face crops.';
-							continue;
-						}
-					} catch {
-						this.stopHelper();
-					}
-				}
+				} else if (!(await this.recropFaces(tight.id, tight.path))) continue;
 				setFacesCropped.run(tight.id);
 				continue;
 			}
@@ -400,11 +384,31 @@ class Worker {
 			// Files on disk first; then, with Dropbox connected, the ones that aren't.
 			const folder = !photo && dropboxConnected() ? dropboxFolder() : null;
 			const ahead = folder ? (nextRemote.all(folder.length + 1, folder + '/', REMOTE_AHEAD) as PhotoRow[]) : [];
+			// With none of those left, the analyzed ones whose face crops are still tight.
+			const tightAhead =
+				folder && !ahead.length && canRecrop
+					? (remoteFaceBackfill.all(folder.length + 1, folder + '/', REMOTE_AHEAD) as PhotoRow[])
+					: [];
 			// Start on the ones after it too, and give up on any that are no longer next: removed
 			// meanwhile, or put off by files that turned up on disk.
-			const wanted = new Set(ahead.map((p) => p.id));
+			const wanted = new Set([...ahead, ...tightAhead].map((p) => p.id));
 			this.dropFetched((id) => wanted.has(id));
 			for (const p of ahead) this.fetch(p);
+			for (const p of tightAhead) this.fetch(p);
+			const tightRemote = tightAhead[0];
+			if (tightRemote) {
+				this.current = tightRemote.path;
+				const wait = await this.recropRemote(tightRemote);
+				if (wait) {
+					this.current = null;
+					await this.sleep(wait);
+				} else {
+					if (!this.tightHelper) setFacesCropped.run(tightRemote.id);
+					const delay = MODE_DELAY_MS[this.mode] ?? 0;
+					if (delay) await new Promise((r) => setTimeout(r, delay));
+				}
+				continue;
+			}
 			const remote = ahead[0];
 			if (remote) {
 				this.current = remote.path;
@@ -516,6 +520,65 @@ class Worker {
 			}
 			markError(photo.id, (e as Error).message);
 			if (!(e instanceof DropboxError)) this.stopHelper();
+		} finally {
+			this.fetched.delete(photo.id);
+			rmSync(fetched.temp, { force: true });
+		}
+		return 0;
+	}
+
+	/**
+	 * Write the crops of a photo's faces again, from the file at `path`. Nothing else about the
+	 * photo or its faces changes. False when the helper is too old to, and the crops are as they were.
+	 */
+	private async recropFaces(id: number, path: string): Promise<boolean> {
+		const faces = db.prepare('SELECT idx, x, y, w, h FROM faces WHERE photo_id = ?').all(id) as {
+			idx: number;
+			x: number;
+			y: number;
+			w: number;
+			h: number;
+		}[];
+		if (!faces.length) {
+			// Nothing to wait for, and many of these in a row must not hold up the server.
+			await new Promise((r) => setImmediate(r));
+			return true;
+		}
+		try {
+			const r = await this.runHelper({ id, path }, 'facesOnly', {
+				faceDir: FACE_DIR,
+				faces: faces.map((f) => ({ index: f.idx, bbox: [f.x, f.y, f.w, f.h] }))
+			});
+			if (r.ok && r.recropped === undefined) {
+				// An older helper ignores facesOnly and answers with a full analysis.
+				this.tightHelper = true;
+				this.lastError = 'The helper is out of date: run pnpm build:helper and restart to widen the face crops.';
+				return false;
+			}
+		} catch {
+			this.stopHelper();
+		}
+		return true;
+	}
+
+	/**
+	 * Crop the faces of an online-only photo again from a copy of the original fetched through the
+	 * Dropbox API, which is deleted afterward. One that Dropbox can't provide, or the helper can't
+	 * read, keeps the crops it has. Returns how long to wait before the next one when Dropbox can't
+	 * be reached, and 0 otherwise.
+	 */
+	private async recropRemote(photo: PhotoRow): Promise<number> {
+		const fetched = this.fetch(photo);
+		try {
+			await fetched.size;
+			await this.recropFaces(photo.id, fetched.temp);
+			if (this.lastError === this.remoteError) this.lastError = null;
+		} catch (e) {
+			if (e instanceof DropboxError && !e.permanent) {
+				this.lastError = this.remoteError = e.message;
+				this.dropFetched((_, entry) => entry.done);
+				return e.retryAfterMs ?? REMOTE_RETRY_MS;
+			}
 		} finally {
 			this.fetched.delete(photo.id);
 			rmSync(fetched.temp, { force: true });

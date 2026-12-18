@@ -181,6 +181,7 @@ function open(): Database.Database {
 	db.exec(`
 		DROP INDEX IF EXISTS photos_faces_todo;
 		CREATE INDEX IF NOT EXISTS photos_faces_recrop ON photos(id) WHERE faces_cropped = 0 AND status = 'done' AND online_only = 0;
+		CREATE INDEX IF NOT EXISTS photos_faces_recrop_remote ON photos(id) WHERE faces_cropped = 0 AND status = 'done' AND online_only = 1;
 	`);
 	// Before that column they were set back to 'offline' and hidden, with their analysis left in
 	// place: bring back the ones that still have a thumbnail. Checked on every start, because a
