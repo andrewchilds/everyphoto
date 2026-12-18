@@ -4,6 +4,8 @@
 	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
 	import Info from '@lucide/svelte/icons/info';
+	import Maximize from '@lucide/svelte/icons/maximize';
+	import Minimize from '@lucide/svelte/icons/minimize';
 	import Pause from '@lucide/svelte/icons/pause';
 	import Play from '@lucide/svelte/icons/play';
 	import Star from '@lucide/svelte/icons/star';
@@ -11,7 +13,8 @@
 
 	// The Photos page's result set shown one photo at a time on a dark stage, each fading in over
 	// the one before, or sliding in from the side it was asked for from, with a strip of thumbnails
-	// underneath. It fills its container.
+	// underneath. It fills its container, or the screen: full screen leaves the photo alone, with
+	// the bar and the strip sliding up over it while the pointer is at the bottom.
 	let {
 		index,
 		count,
@@ -143,6 +146,7 @@
 		else if (e.key === 'Home') go(0);
 		else if (e.key === 'End') go(count - 1);
 		else if (e.key === ' ' && !target.closest('button, a')) playing = !playing;
+		else if (e.key === 'f' && canFull) toggleFull();
 		else return;
 		// A key the page leaves alone goes back to the app's window, which plays the alert sound.
 		e.preventDefault();
@@ -179,6 +183,54 @@
 		return () => clearTimeout(timer);
 	});
 
+	// --- full screen: nothing but the photo. The arrows are unseen and take the sides of the screen,
+	// and the bar and the strip come up from the bottom while the pointer is down there. ---
+	/** How near the bottom of the screen the pointer has to come to bring the bar and the strip up. */
+	const EDGE = 64;
+	/** How long the pointer stays still before it is hidden, in milliseconds. */
+	const IDLE = 2000;
+	const canFull = document.fullscreenEnabled;
+	let rootEl = $state<HTMLElement>();
+	let panelEl = $state<HTMLElement>();
+	let full = $state(false);
+	let peek = $state(false);
+	let idle = $state(false);
+	let idleTimer: ReturnType<typeof setTimeout> | undefined;
+
+	function toggleFull() {
+		if (!canFull || !rootEl) return;
+		if (document.fullscreenElement) void document.exitFullscreen();
+		else {
+			// The shelf is left behind by full screen, so it closes.
+			if (held) oninfo();
+			void rootEl.requestFullscreen().catch(() => {});
+		}
+	}
+
+	function onfullscreenchange() {
+		full = document.fullscreenElement != null && document.fullscreenElement === rootEl;
+		peek = false;
+		idle = false;
+		clearTimeout(idleTimer);
+	}
+
+	function onmove(e: MouseEvent) {
+		if (!full) return;
+		// Once up, they stay for as long as the pointer is over them.
+		peek = e.clientY >= innerHeight - (peek ? (panelEl?.offsetHeight ?? EDGE) : EDGE);
+		idle = false;
+		clearTimeout(idleTimer);
+		if (!peek) idleTimer = setTimeout(() => (idle = true), IDLE);
+	}
+
+	/** The shelf is beside the slideshow, so it is opened out of full screen. */
+	function info() {
+		if (full) void document.exitFullscreen();
+		oninfo();
+	}
+
+	$effect(() => () => clearTimeout(idleTimer));
+
 	/** A mouse wheel turns vertically; the strip only goes sideways. */
 	function onwheel(e: WheelEvent) {
 		if (!stripEl || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
@@ -188,8 +240,20 @@
 </script>
 
 <svelte:window onkeydown={onkey} />
+<svelte:document {onfullscreenchange} />
 
-<div class="slideshow" role="group" aria-roledescription="slideshow" aria-label="Slideshow">
+<div
+	class="slideshow"
+	class:fs={full}
+	class:peek
+	class:idle
+	role="group"
+	aria-roledescription="slideshow"
+	aria-label="Slideshow"
+	bind:this={rootEl}
+	onmousemove={onmove}
+	onmouseleave={() => (peek = false)}
+>
 	<div class="stage">
 		{#each slides as slide (slide.photo.id)}
 			{@const id = slide.photo.id}
@@ -221,6 +285,7 @@
 		</button>
 	</div>
 
+	<div class="panel" bind:this={panelEl}>
 	<div class="bar">
 		<button class="tool play" type="button" aria-label={playing ? 'Pause' : 'Play'} title={playing ? 'Pause (Space)' : 'Play (Space)'} onclick={() => (playing = !playing)}>
 			{#if playing}<Pause size={16} aria-hidden="true" />{:else}<Play size={16} aria-hidden="true" />{/if}
@@ -249,9 +314,14 @@
 				<Star size={16} aria-hidden="true" />
 			</button>
 		{/if}
-		<button class="tool" type="button" aria-label="Details" aria-pressed={held} title="Show this photo's details" onclick={oninfo}>
+		<button class="tool" type="button" aria-label="Details" aria-pressed={held} title="Show this photo's details" onclick={info}>
 			<Info size={16} aria-hidden="true" />
 		</button>
+		{#if canFull}
+			<button class="tool" type="button" aria-label="Full screen" aria-pressed={full} title={full ? 'Leave full screen (F)' : 'Full screen (F)'} onclick={toggleFull}>
+				{#if full}<Minimize size={16} aria-hidden="true" />{:else}<Maximize size={16} aria-hidden="true" />{/if}
+			</button>
+		{/if}
 	</div>
 
 	<div class="strip" bind:this={stripEl} bind:clientWidth={stripWidth} onscroll={() => stripEl && (centered = Math.round(stripEl.scrollLeft / STEP))} {onwheel}>
@@ -270,6 +340,7 @@
 				</button>
 			{/each}
 		</div>
+	</div>
 	</div>
 </div>
 
@@ -343,6 +414,36 @@
 	.nav:hover { background: rgb(0 0 0 / 0.7); }
 	.stage .nav:disabled { opacity: 0; cursor: default; }
 
+	.panel { flex: none; }
+	/* Full screen: the photo has the screen to itself. The arrows are the sides of it, unseen, and
+	   the bar and the strip wait below the bottom edge. */
+	.fs .panel {
+		position: absolute;
+		z-index: 4;
+		left: 0;
+		right: 0;
+		bottom: 0;
+		background: rgb(14 14 15 / 0.82);
+		backdrop-filter: blur(12px);
+		translate: 0 100%;
+		transition: translate 200ms ease-out;
+	}
+	.fs.peek .panel, .fs .panel:has(:focus-visible) { translate: 0 0; }
+	.fs .nav, .fs .nav:hover {
+		top: 0;
+		translate: none;
+		width: 20%;
+		height: 100%;
+		border-radius: 0;
+		background: none;
+		color: transparent;
+		opacity: 1;
+	}
+	.fs .prev { left: 0; }
+	.fs .next { right: 0; }
+	.fs .nav:focus-visible { outline-offset: -2px; }
+	.fs.idle, .fs.idle * { cursor: none; }
+
 	.bar { flex: none; display: flex; align-items: center; gap: 6px; padding: 6px 12px 2px; font-size: 14px; }
 	.when { margin-left: 4px; }
 	.n { margin-right: auto; padding-left: 8px; color: #9a9ea6; font-variant-numeric: tabular-nums; }
@@ -404,5 +505,6 @@
 	@media (prefers-reduced-motion: reduce) {
 		.slide.on, .slide.on.slow, .slide.on:is(.fwd, .back), .slide.was:is(.fwd, .back) { animation: none; }
 		.full { transition: none; }
+		.fs .panel { transition: none; }
 	}
 </style>

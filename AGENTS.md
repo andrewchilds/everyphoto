@@ -82,7 +82,12 @@ There is no test suite. Verify changes by running the app and exercising the API
   and a strip of thumbnails laid out by index (`THUMB`/`STEP`, in sync with its CSS) that draws only
   the ones near the part on screen. Next to play and pause is the time
   each photo stays up (`SPEEDS`, kept in `localStorage`): a select lying unseen over a label that
-  counts down to the next photo. It reads the same chunks as the grid through `photoAt` and
+  counts down to the next photo. The last button in that row, or F, puts the slideshow's own element
+  in full screen (the Fullscreen API; the app's web view has `isElementFullscreenEnabled`), where the
+  photo has the screen to itself: the arrows are unseen and take a fifth of the screen each side, the
+  bar and the strip (`.panel`) slide up while the pointer is within `EDGE` of the bottom or over them,
+  and the pointer is hidden after `IDLE` ms still. The shelf is outside that element, so going to
+  full screen closes it and Details leaves full screen. It reads the same chunks as the grid through `photoAt` and
   `ensureRange`, and fetches the image of the photo on show and the next one only. With the shelf
   open, `openIndex` and `slideIndex` move together (`showSlide`) and the slideshow waits. Leaving
   it scrolls the grid to the photo it was on (`returnTo`). `?photo=<id>` with `view=slideshow`
