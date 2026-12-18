@@ -290,7 +290,10 @@ There is no test suite. Verify changes by running the app and exercising the API
   tag a photo has, an icon for a collection, trip, date or place, and `face` for a person's face.
 - The logo is three photos thrown in a pile, two landscape and one portrait, drawn three times
   from the same numbers: the sidebar's SVG in `+layout.svelte`, `src/lib/assets/favicon.svg` and
-  `app/icon.swift`, which makes the app's icon at build time. Change them together.
+  `app/icon.swift`, which makes the app's icon at build time. Change them together, and with them
+  `docs/wordmark.svg` and `docs/wordmark-dark.svg`, the README's title: the favicon beside the name
+  set as the sidebar sets it (Bricolage Grotesque, weight 600 at 19px), as outlines, since an SVG
+  in a README can't load a font. The two differ only in the color of the name.
 - `bin/`, `models/` and `build/` are generated and git-ignored.
 - The app used to be called Photomap. `db.ts` keeps using `~/Library/Application Support/photomap`
   and `photomap.db` when they exist and still reads `PHOTOMAP_DATA`, and `+layout.svelte` moves the old `photomap.*` `localStorage`

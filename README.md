@@ -1,6 +1,9 @@
-<img src="src/lib/assets/favicon.svg" width="96" height="96" alt="The Everyphoto icon: three photos in a pile">
-
-# Everyphoto
+<h1>
+	<picture>
+		<source media="(prefers-color-scheme: dark)" srcset="docs/wordmark-dark.svg">
+		<img src="docs/wordmark.svg" width="219" height="48" alt="Everyphoto">
+	</picture>
+</h1>
 
 This app was made so I can finally see, search and explore every photo I've ever taken, in one place on my Mac, without taking up a ton of disk space. Designed to work with Dropbox, so all photos can be kept online-only, but still indexed and explorable like a proper photos app.
 
