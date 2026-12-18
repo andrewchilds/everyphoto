@@ -1,7 +1,9 @@
 import { db } from './db';
 import { STARRED } from '../collections';
 import { dropboxConnected, inDropbox } from './dropbox';
+import { similarTo, type SimilarSet } from './similar';
 import { tripAt, tripSpan } from './trips';
+import { byDate, sortFor, type Sort } from '../timeline';
 import { isVideo, VIDEO_EXTENSIONS } from '../video';
 
 export type PhotoFilter = {
@@ -14,12 +16,17 @@ export type PhotoFilter = {
 	collection?: number; // in this collection
 	trip?: number; // taken during this trip
 	day?: string; // taken on this day of any year, 'MM-DD'
+	similar?: SimilarSet; // looks like this photo
+	sort?: Sort; // the order of the results; newest first without it
 };
 
-export function parseFilter(params: URLSearchParams): PhotoFilter {
+/** The filter in a query string. It waits for the photos that look like `similar` to be found. */
+export async function parseFilter(params: URLSearchParams): Promise<PhotoFilter> {
 	const date = (v: string | null) => (v && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
 	const collection = Number(params.get('collection'));
 	const trip = Number(params.get('trip'));
+	const like = Number(params.get('similar'));
+	const similar = Number.isInteger(like) && like > 0 ? await similarTo(like) : undefined;
 	const ids = (v: string | null) =>
 		(v ?? '')
 			.split(',')
@@ -34,7 +41,9 @@ export function parseFilter(params: URLSearchParams): PhotoFilter {
 		geo: parseGeo(params.get('geo')),
 		collection: Number.isInteger(collection) && collection > 0 ? collection : undefined,
 		trip: Number.isInteger(trip) && trip > 0 ? trip : undefined,
-		day: /^\d{2}-\d{2}$/.test(params.get('day') ?? '') ? params.get('day')! : undefined
+		day: /^\d{2}-\d{2}$/.test(params.get('day') ?? '') ? params.get('day')! : undefined,
+		similar,
+		sort: sortFor(params.get('sort'), similar != null)
 	};
 }
 
@@ -74,6 +83,10 @@ function where(filter: PhotoFilter): { sql: string; args: (string | number)[] } 
 		clauses.push('substr(p.taken_at, 6, 5) = ?');
 		args.push(filter.day);
 	}
+	if (filter.similar) {
+		clauses.push('p.id IN (SELECT value FROM json_each(?))');
+		args.push(filter.similar.ids);
+	}
 	if (filter.from) {
 		clauses.push('p.taken_at >= ?');
 		args.push(`${filter.from}T00:00:00`);
@@ -108,6 +121,20 @@ function where(filter: PhotoFilter): { sql: string; args: (string | number)[] } 
 	return { sql: clauses.join(' AND '), args };
 }
 
+/** The ORDER BY for the filter's sort. Every list of the matching photos uses it, so an index means the same photo in each. */
+function order(filter: PhotoFilter): { sql: string; args: string[] } {
+	switch (filter.sort) {
+		case 'oldest':
+			return { sql: 'p.taken_at, p.id', args: [] };
+		case 'size':
+			return { sql: 'p.size DESC, p.id DESC', args: [] };
+		case 'closest':
+			// The matches are listed closest first, after the photo itself.
+			if (filter.similar) return { sql: '(SELECT key FROM json_each(?) WHERE value = p.id)', args: [filter.similar.ids] };
+	}
+	return { sql: 'p.taken_at DESC, p.id DESC', args: [] };
+}
+
 export type PhotoSummary = {
 	id: number;
 	taken_at: string;
@@ -136,27 +163,29 @@ export function attachFaces(photos: PhotoSummary[], person: number) {
 	for (const p of photos) p.faces = stmt.all(p.id, person) as number[];
 }
 
-/** A window of the matching photos, newest first. */
+/** A window of the matching photos, in the filter's order. */
 export function listPhotos(filter: PhotoFilter, offset: number, limit: number): PhotoSummary[] {
 	const w = where(filter);
+	const o = order(filter);
 	return db
 		.prepare(
 			`SELECT p.id, p.taken_at, p.width, p.height,
 			        EXISTS (SELECT 1 FROM collection_photos s WHERE s.photo_id = p.id AND s.collection_id = ?) starred,
 			        ${IS_VIDEO} video
 			 FROM photos p WHERE ${w.sql}
-			 ORDER BY p.taken_at DESC, p.id DESC LIMIT ? OFFSET ?`
+			 ORDER BY ${o.sql} LIMIT ? OFFSET ?`
 		)
-		.all(STARRED, ...w.args, limit, offset) as PhotoSummary[];
+		.all(STARRED, ...w.args, ...o.args, limit, offset) as PhotoSummary[];
 }
 
 /** The ids of the matching photos in the same order, optionally only a window of them. */
 export function listPhotoIds(filter: PhotoFilter, offset = 0, limit = -1): number[] {
 	const w = where(filter);
+	const o = order(filter);
 	return db
-		.prepare(`SELECT p.id FROM photos p WHERE ${w.sql} ORDER BY p.taken_at DESC, p.id DESC LIMIT ? OFFSET ?`)
+		.prepare(`SELECT p.id FROM photos p WHERE ${w.sql} ORDER BY ${o.sql} LIMIT ? OFFSET ?`)
 		.pluck()
-		.all(...w.args, limit, offset) as number[];
+		.all(...w.args, ...o.args, limit, offset) as number[];
 }
 
 export type TimelineMonth = { key: string; shapes: string };
@@ -165,21 +194,24 @@ export type TimelineMonth = { key: string; shapes: string };
 const ASPECT = { min: 0.5, max: 2.5, steps: 90 };
 
 /**
- * Every matching photo, newest first, as one character per photo grouped by month ('YYYY-MM').
+ * Every matching photo, in the filter's order, as one character per photo grouped by month
+ * ('YYYY-MM'), or in one group, 'all', when the order isn't by date.
  * The character is '!' plus a code: the photo's clamped aspect ratio in ASPECT.steps steps, or
  * with `person` the number of that person's faces in it. It is enough to lay the whole grid out
  * before any photo rows are fetched; `shapeCode` in client.ts decodes it.
  */
 export function listTimeline(filter: PhotoFilter, person: number | null): TimelineMonth[] {
 	const w = where(filter);
+	const o = order(filter);
+	const month = byDate(filter.sort ?? 'newest') ? 'substr(p.taken_at, 1, 7)' : "'all'";
 	const n = person == null ? '0' : '(SELECT COUNT(*) FROM faces f WHERE f.photo_id = p.id AND f.tag_id = ?)';
 	const rows = db
 		.prepare(
-			`SELECT substr(p.taken_at, 1, 7), p.width, p.height, ${n} FROM photos p WHERE ${w.sql}
-			 ORDER BY p.taken_at DESC, p.id DESC`
+			`SELECT ${month}, p.width, p.height, ${n} FROM photos p WHERE ${w.sql}
+			 ORDER BY ${o.sql}`
 		)
 		.raw()
-		.iterate(...(person == null ? [] : [person]), ...w.args) as IterableIterator<[string, number | null, number | null, number]>;
+		.iterate(...(person == null ? [] : [person]), ...w.args, ...o.args) as IterableIterator<[string, number | null, number | null, number]>;
 	const months: { key: string; codes: number[] }[] = [];
 	let last: (typeof months)[number] | undefined;
 	for (const [key, width, height, faces] of rows) {

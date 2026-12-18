@@ -3,10 +3,19 @@
 import { db } from './db';
 import { worker } from './worker';
 import { STARRED } from '../collections';
-import { IS_VIDEO, type PhotoSummary } from './query';
+import type { PhotoSummary } from './query';
 
 /** Members a candidate is compared with; a larger collection is thinned to this many. */
 const MAX_SEEDS = 40;
+/** Cosine similarity to a photo from which another counts as looking like it (the `similar` filter). */
+const MIN_SCORE = 0.5;
+/** The closest photos count whatever their score, up to this many, so a photo unlike any other still finds some. */
+const AT_LEAST = 12;
+/** No more than this many count, however many score well. */
+const AT_MOST = 500;
+/** How long a photo's matches are kept before they are worked out again, and for how many photos. */
+const KEEP_MS = 60_000;
+const KEPT = 8;
 /** Candidates read between yields to the event loop. */
 const PAGE = 2000;
 
@@ -51,10 +60,11 @@ function spread(vectors: Float32Array[], n: number): Float32Array[] {
 }
 
 /**
- * The `limit` photos that look most like any of `seeds` (prints of one length), best first, from
- * the photos with a print that `keep`, a condition on `pp.photo_id` with one argument, lets through.
+ * Every photo with a print that `keep`, a condition on `pp.photo_id` with one argument, lets
+ * through, with its similarity to the one of `seeds` (prints of one length) it is most like,
+ * best first.
  */
-async function nearest(seeds: Float32Array[], limit: number, keep: string, arg: number): Promise<SimilarPhoto[]> {
+async function rank(seeds: Float32Array[], keep: string, arg: number): Promise<{ id: number; score: number }[]> {
 	const dim = seeds[0].length;
 	const flat = new Float32Array(seeds.length * dim);
 	seeds.forEach((v, i) => flat.set(v, i * dim));
@@ -79,8 +89,12 @@ async function nearest(seeds: Float32Array[], limit: number, keep: string, arg: 
 		// A large library takes a second or more: let other requests through between pages.
 		await new Promise((resolve) => setImmediate(resolve));
 	}
-	scored.sort((a, b) => b.score - a.score || b.id - a.id);
+	return scored.sort((a, b) => b.score - a.score || b.id - a.id);
+}
 
+/** The `limit` best of `rank`, as photos. */
+async function nearest(seeds: Float32Array[], limit: number, keep: string, arg: number): Promise<SimilarPhoto[]> {
+	const scored = await rank(seeds, keep, arg);
 	const summary = db.prepare(
 		`SELECT p.id, p.taken_at, p.width, p.height,
 		        EXISTS (SELECT 1 FROM collection_photos s WHERE s.photo_id = p.id AND s.collection_id = ?) starred,
@@ -98,35 +112,45 @@ async function nearest(seeds: Float32Array[], limit: number, keep: string, arg: 
 const unscanned = () =>
 	(db.prepare("SELECT COUNT(*) n FROM photos WHERE status = 'done' AND print_scanned = 0").get() as { n: number }).n;
 
-export type SimilarToPhoto = {
-	/** The photo compared with, or null when there is no such photo in the index. */
-	photo: PhotoSummary | null;
-	photos: SimilarPhoto[];
+/** The photos that look like one photo: the `similar` filter of the Photos page. */
+export type SimilarSet = {
+	photo: number;
+	/** The ids of the photos that match, the photo's own among them, as a JSON array for `json_each`. */
+	ids: string;
 	/** The photo has a feature print to compare with; a video never does. */
 	comparable: boolean;
-	unscanned: number;
-	helperOutdated: boolean;
 };
 
-/** The `limit` other photos that look most like one photo, best first. */
-export async function similarToPhoto(id: number, limit: number): Promise<SimilarToPhoto> {
-	const photo = db
-		.prepare(
-			`SELECT p.id, p.taken_at, p.width, p.height,
-			        EXISTS (SELECT 1 FROM collection_photos s WHERE s.photo_id = p.id AND s.collection_id = ?) starred,
-			        ${IS_VIDEO} video
-			 FROM photos p WHERE p.id = ? AND p.status = 'done'`
-		)
-		.get(STARRED, id) as PhotoSummary | undefined;
-	const vec = photo && (db.prepare('SELECT vec FROM photo_prints WHERE photo_id = ?').pluck().get(id) as Buffer | undefined);
-	return {
-		photo: photo ?? null,
-		photos: vec ? await nearest([toVector(vec)], limit, 'pp.photo_id != ?', id) : [],
-		comparable: !!vec,
-		unscanned: unscanned(),
-		helperOutdated: worker.helperOutdated
-	};
+// A page of photos asks several times over for the same matches (the outline, the photos, the
+// ids, the map), so they are kept for a while, as promises so that requests that come together wait for one search.
+const kept = new Map<number, { at: number; set: Promise<SimilarSet> }>();
+
+/**
+ * The photos that look like photo `id`: those that score `MIN_SCORE` or more, at least the
+ * closest `AT_LEAST` and at most `AT_MOST`, and the photo itself.
+ */
+export function similarTo(id: number): Promise<SimilarSet> {
+	const known = kept.get(id);
+	if (known && Date.now() - known.at < KEEP_MS) return known.set;
+	const set = (async () => {
+		const vec = db
+			.prepare("SELECT pp.vec FROM photo_prints pp JOIN photos p ON p.id = pp.photo_id AND p.status = 'done' WHERE pp.photo_id = ?")
+			.pluck()
+			.get(id) as Buffer | undefined;
+		if (!vec) return { photo: id, ids: '[]', comparable: false };
+		const scored = await rank([toVector(vec)], 'pp.photo_id != ?', id);
+		const matches = scored.filter((s, i) => i < AT_LEAST || s.score >= MIN_SCORE).slice(0, AT_MOST);
+		return { photo: id, ids: JSON.stringify([id, ...matches.map((s) => s.id)]), comparable: true };
+	})();
+	kept.delete(id);
+	kept.set(id, { at: Date.now(), set });
+	if (kept.size > KEPT) kept.delete(kept.keys().next().value!);
+	set.catch(() => kept.delete(id));
+	return set;
 }
+
+/** What may be keeping matches from being found: photos still without a print, or a helper too old to make one. */
+export const similarStatus = () => ({ unscanned: unscanned(), helperOutdated: worker.helperOutdated });
 
 /**
  * The `limit` photos outside a collection that look most like a photo in it, best first. A

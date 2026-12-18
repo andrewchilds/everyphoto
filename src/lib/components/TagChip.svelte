@@ -18,6 +18,7 @@
 		negated = false,
 		soft = false,
 		face,
+		photo,
 		size,
 		title = `${tag.type}: ${tag.name}`
 	}: {
@@ -32,6 +33,8 @@
 		soft?: boolean;
 		/** The id of a face to show in front of a person's name. */
 		face?: number;
+		/** The id of a photo to show in front of the name. */
+		photo?: number;
 		/** Font size in pixels, where the chip isn't the usual size. */
 		size?: number;
 		title?: string;
@@ -44,13 +47,14 @@
 {#snippet body()}
 	{#if negated}<span class="not">not</span>{/if}
 	{#if face != null}<img src="/api/faces/{face}" alt="" />
+	{:else if photo != null}<img src="/api/photos/{photo}/thumb" alt="" />
 	{:else if tag.type === 'color'}<span class="dot" style:background={COLORS[tag.name]}></span>
 	{:else if Icon}<Icon size={14} strokeWidth={1.75} aria-hidden="true" />{/if}
 	<span class="name">{tag.name}</span>
 	{#if count && tag.count != null}<span class="count">{tag.count.toLocaleString()}</span>{/if}
 {/snippet}
 
-<span class="chip {tag.type}" class:negated class:soft class:faced={face != null} class:removable={onremove != null} style:font-size={size ? `${size}px` : undefined}>
+<span class="chip {tag.type}" class:negated class:soft class:faced={face != null || photo != null} class:removable={onremove != null} style:font-size={size ? `${size}px` : undefined}>
 	{#if href}
 		<a class="main" {href} {title}>{@render body()}</a>
 	{:else if onclick}

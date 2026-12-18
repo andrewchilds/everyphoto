@@ -28,9 +28,9 @@
 	import SlideshowView from '#lib/components/SlideshowView.svelte';
 	import TagChip from '#lib/components/TagChip.svelte';
 	import { indexing, refreshStatus } from '#lib/status.svelte.ts';
-	import { buildLayout, groupMonths, locate, rowAt, rowsBetween, rowTop, GAP, GROUPINGS, HEAD, type Grouping, type TimelineMonth } from '#lib/timeline.ts';
+	import { buildLayout, byDate, groupMonths, locate, rowAt, rowsBetween, rowTop, sortFor, GAP, GROUPINGS, HEAD, SORTS, type Grouping, type TimelineMonth } from '#lib/timeline.ts';
 
-	// Filter state lives in the URL: ?tags=1,2&not=3&range=12m&from=&to=&q=&geo=lat,lon,km&collection=3&trip=4&day=MM-DD
+	// Filter state lives in the URL: ?tags=1,2&not=3&range=12m&from=&to=&q=&geo=lat,lon,km&collection=3&trip=4&day=MM-DD&similar=5&sort=oldest
 	// ?view= picks what shows the results: the photo grid when it is absent, `slideshow`, or `faces`
 	// for the face grid, which only applies while the filter has exactly one person. With the
 	// slideshow, ?photo=<id> is the photo to start on; it is taken off the URL once that is found.
@@ -49,6 +49,12 @@
 	let geo = $derived(parseGeo(params.get('geo')));
 	let collectionId = $derived(Number(params.get('collection')) || null);
 	let tripId = $derived(Number(params.get('trip')) || null);
+	// The photo the results have to look like.
+	let similarId = $derived(Number(params.get('similar')) || null);
+	// The order of the results: closest match first with that filter, newest first without, unless ?sort= says otherwise.
+	let sort = $derived(sortFor(params.get('sort'), similarId != null));
+	// Only an order by date has months for the headings and the date list.
+	let dated = $derived(byDate(sort));
 	// This day of the year, in every year.
 	let onDay = $derived(/^\d{2}-\d{2}$/.test(params.get('day') ?? '') ? params.get('day') : null);
 	let onDayLabel = $derived.by(() => {
@@ -74,6 +80,8 @@
 	let chunks = $state.raw<Record<number, Photo[]>>({});
 	let fetching = new Map<number, Promise<void>>();
 	let facets = $state<Tag[]>([]);
+	// With the similar filter: whether its photo can be compared, and what may be keeping matches back.
+	let similar = $state<{ comparable: boolean; unscanned: number; helperOutdated: boolean } | null>(null);
 	let total = $state(0);
 	let loading = $state(false);
 	let failed = $state<string | null>(null);
@@ -122,6 +130,8 @@
 		if (collectionId) p.set('collection', String(collectionId));
 		if (tripId) p.set('trip', String(tripId));
 		if (onDay) p.set('day', onDay);
+		if (similarId) p.set('similar', String(similarId));
+		if (sort !== sortFor(null, similarId != null)) p.set('sort', sort);
 		const dates = rangeDates(range, from, to);
 		if (dates.from) p.set('from', dates.from);
 		if (dates.to) p.set('to', dates.to);
@@ -195,7 +205,7 @@
 		if (keep != null) wanted.add(Math.floor(keep / CHUNK));
 		try {
 			const [res, ...lists] = await Promise.all([
-				api<{ months: TimelineMonth[]; faces: boolean; total: number; facets: Tag[] }>(`/api/photos/timeline?${query()}`),
+				api<{ months: TimelineMonth[]; faces: boolean; total: number; facets: Tag[]; similar?: typeof similar }>(`/api/photos/timeline?${query()}`),
 				...[...wanted].map(fetchChunk)
 			]);
 			if (id !== requestId) return;
@@ -218,6 +228,7 @@
 			fetching = new Map();
 			total = res.total;
 			facets = res.facets;
+			similar = res.similar ?? null;
 			doneAtLoad = indexing.status?.counts.done ?? doneAtLoad;
 			if (!anchor) window.scrollTo(0, 0);
 			restart = false;
@@ -698,6 +709,7 @@
 		} else if (e.key === 'Backspace' && !input) {
 			// Remove the last chip, in the order they are shown.
 			if (range !== 'all') setRange('all');
+			else if (similarId) setParams({ similar: null });
 			else if (geo) applyGeo(null);
 			else if (excludedIds.length) removeTag(excludedIds[excludedIds.length - 1]);
 			else if (selectedIds.length) removeTag(selectedIds[selectedIds.length - 1]);
@@ -745,7 +757,7 @@
 		setParams({ range: dates.from || dates.to ? 'custom' : null, from: dates.from || null, to: dates.to || null });
 	}
 
-	let hasFilter = $derived(selectedIds.length > 0 || excludedIds.length > 0 || range !== 'all' || q !== '' || geo != null || collectionId != null || tripId != null || onDay != null);
+	let hasFilter = $derived(selectedIds.length > 0 || excludedIds.length > 0 || range !== 'all' || q !== '' || geo != null || collectionId != null || tripId != null || onDay != null || similarId != null);
 	// Colors have their own menu, so they stay out of the facet strip.
 	let visibleFacets = $derived(
 		facets.filter((t) => t.type !== 'color' && !selectedIds.includes(t.id)).slice(0, 24)
@@ -793,6 +805,7 @@
 	// What the grid's headings divide it by, remembered per browser.
 	const GROUP_KEY = 'everyphoto.groupBy';
 	const GROUP_LABELS: Record<Grouping, string> = { month: 'Month', year: 'Year', none: 'None' };
+	const SORT_LABELS: Record<(typeof SORTS)[number], string> = { newest: 'Newest', oldest: 'Oldest', closest: 'Closest match', size: 'Largest file' };
 	function storedGroupBy(): Grouping {
 		try {
 			const stored = localStorage.getItem(GROUP_KEY);
@@ -815,8 +828,10 @@
 	// --- the grid: laid out in full from the outline, drawn only near the viewport ---
 	let gridEl = $state<HTMLElement>();
 	let gridWidth = $state(0);
-	let layout = $derived(buildLayout(groupMonths(months, groupBy), gridWidth, tileSize, showFaces, groupBy === 'none' ? 0 : HEAD));
-	let labels = $derived(layout.months.map((m) => (groupBy === 'month' ? monthLabel(m.key) : m.key)));
+	// Without dates to go by there is one group and no heading.
+	let grouping = $derived(dated ? groupBy : 'none');
+	let layout = $derived(buildLayout(groupMonths(months, grouping), gridWidth, tileSize, showFaces, grouping === 'none' ? 0 : HEAD));
+	let labels = $derived(layout.months.map((m) => (grouping === 'month' ? monthLabel(m.key) : m.key)));
 	// Index of each month's first photo in the result set, to find months inside larger groups.
 	let monthStarts = $derived.by(() => {
 		let n = 0;
@@ -978,8 +993,9 @@
 		}
 		return out.length > 1 ? out : [];
 	});
-	// Months run newest first, so the tick in effect is the last one at or after the month on screen.
-	let activeTick = $derived(ticks.findLast((t) => t.key >= activeKey)?.key ?? ticks[0]?.key);
+	// With the months newest first, the tick in effect is the last one at or after the month on
+	// screen; oldest first, the last at or before it.
+	let activeTick = $derived(ticks.findLast((t) => (sort === 'oldest' ? t.key <= activeKey : t.key >= activeKey))?.key ?? ticks[0]?.key);
 </script>
 
 <svelte:window onscroll={onScroll} onresize={measure} onkeydown={onWindowKey} />
@@ -1079,13 +1095,16 @@
 				onremove={() => applyGeo(null)}
 			/>
 		{/if}
+		{#if similarId}
+			<TagChip soft tag={{ type: 'similar', name: 'Looks like this' }} photo={similarId} title="Photos that look like this one" onremove={() => setParams({ similar: null })} />
+		{/if}
 		{#if range !== 'all'}
 			<TagChip soft tag={{ type: 'date', name: rangeLabel }} onremove={() => setRange('all')} />
 		{/if}
 		<div class="picker">
 			<input
 				type="text"
-				placeholder={selected.length || excluded.length || geo || collectionId || tripId || onDay || range !== 'all' ? 'Add text or a tag…' : 'Search text or tags, e.g. receipt person:Eliot -screenshot'}
+				placeholder={selected.length || excluded.length || geo || collectionId || tripId || onDay || similarId || range !== 'all' ? 'Add text or a tag…' : 'Search text or tags, e.g. receipt person:Eliot -screenshot'}
 				aria-label="Search by text and tag"
 				autocomplete="off"
 				bind:value={input}
@@ -1246,9 +1265,25 @@
 			{#if stale}
 				<button class="link" type="button" onclick={refresh}>More photos indexed. Refresh</button>
 			{/if}
+			{#if similar?.comparable && similar.unscanned > 0}
+				<span class="muted">{similar.unscanned.toLocaleString()} {similar.unscanned === 1 ? 'photo is' : 'photos are'} still being prepared for comparison.</span>
+			{/if}
 		</div>
 		<div class="controls">
+			<Dropdown ariaLabel="Sort by: {SORT_LABELS[sort]}">
+				{#snippet label()}<span class="muted">Sort</span>{SORT_LABELS[sort]}{/snippet}
+				{#snippet children(close)}
+					<div class="menu">
+						{#each SORTS as s (s)}
+							{#if s !== 'closest' || similarId}
+								<button type="button" aria-current={sort === s ? 'true' : undefined} onclick={() => (setParams({ sort: s === sortFor(null, similarId != null) ? null : s }), close())}>{SORT_LABELS[s]}</button>
+							{/if}
+						{/each}
+					</div>
+				{/snippet}
+			</Dropdown>
 			{#if !slideshow}
+				{#if dated}
 				<Dropdown ariaLabel="Group by: {GROUP_LABELS[groupBy]}">
 					{#snippet label()}<span class="muted">Group</span>{GROUP_LABELS[groupBy]}{/snippet}
 					{#snippet children(close)}
@@ -1259,6 +1294,7 @@
 						</div>
 					{/snippet}
 				</Dropdown>
+				{/if}
 				<label class="size">
 					<Image size={13} strokeWidth={1.75} aria-hidden="true" />
 					<input type="range" min={TILE.min} max={TILE.max} step="10" aria-label="Thumbnail size" bind:value={tileSize} />
@@ -1413,6 +1449,14 @@
 				No starred photos yet. Open a photo and click its star.
 			{:else}
 				This collection is empty. To add photos, open one and use Add to collection, or select several.
+			{/if}
+		{:else if similar && !similar.comparable}
+			{#if similar.helperOutdated}
+				The analysis helper is out of date and can't compare photos yet. Run <code>pnpm build:helper</code> and restart Everyphoto.
+			{:else if similar.unscanned > 0}
+				This photo hasn't been prepared for comparison yet. It will be shortly.
+			{:else}
+				This photo can't be compared with others: it is a video, it is no longer in the index, or it needs analyzing again from the Library page.
 			{/if}
 		{:else if hasFilter}
 			No photos match these filters.

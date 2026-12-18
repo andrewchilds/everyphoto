@@ -7,6 +7,21 @@ export type TimelineMonth = { key: string; shapes: string };
 export const GAP = 6;
 export const HEAD = 44;
 
+/**
+ * The orders the results can be in: by the date taken either way, by how much a photo looks like
+ * the `similar` filter's (only with that filter, and then the order unless another is asked for),
+ * or by file size. Only the orders by date have months to group by.
+ */
+export const SORTS = ['newest', 'oldest', 'closest', 'size'] as const;
+export type Sort = (typeof SORTS)[number];
+export const byDate = (sort: Sort) => sort === 'newest' || sort === 'oldest';
+/** The order `?sort=` asks for, given whether the filter has `similar`. */
+export function sortFor(value: string | null, similar: boolean): Sort {
+	const sort = SORTS.find((s) => s === value);
+	if (!sort || (sort === 'closest' && !similar)) return similar ? 'closest' : 'newest';
+	return sort;
+}
+
 /** What the grid's headings divide it by. */
 export const GROUPINGS = ['month', 'year', 'none'] as const;
 export type Grouping = (typeof GROUPINGS)[number];

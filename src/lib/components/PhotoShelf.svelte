@@ -391,7 +391,7 @@
 				{/if}
 				<a href="/?range=custom&from={day}&to={day}" onclick={onclose}><Calendar size={18} strokeWidth={1.75} aria-hidden="true" /><span>Photos from this day</span><ChevronRight size={16} strokeWidth={1.75} aria-hidden="true" /></a>
 				{#if !photo.video}
-					<a href="/similar/{detail.id}" onclick={onclose}><Sparkles size={18} strokeWidth={1.75} aria-hidden="true" /><span>Visually similar photos</span><ChevronRight size={16} strokeWidth={1.75} aria-hidden="true" /></a>
+					<a href="/?similar={detail.id}" onclick={onclose}><Sparkles size={18} strokeWidth={1.75} aria-hidden="true" /><span>Visually similar photos</span><ChevronRight size={16} strokeWidth={1.75} aria-hidden="true" /></a>
 				{/if}
 			</div>
 		</section>
