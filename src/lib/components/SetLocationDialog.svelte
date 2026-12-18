@@ -125,7 +125,6 @@
 	.map :global(.leaflet-grab) { cursor: crosshair; }
 	footer { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 16px; }
 	.spacer { flex: 1; }
-	.primary { border-color: var(--accent); color: var(--accent); }
 	.map :global(.geo-pin) {
 		background: #2f5fd0;
 		border: 2px solid #fff;

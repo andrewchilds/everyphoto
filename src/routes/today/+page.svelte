@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import { api } from '#lib/client.ts';
+	import SearchField from '#lib/components/SearchField.svelte';
 	import Slideshow from '#lib/components/Slideshow.svelte';
 	import { localDay, type TodaySection } from '#lib/today.ts';
 
@@ -33,6 +34,7 @@
 	});
 
 	const day = (iso: string) => new Date(`${iso}T00:00:00`);
+	const full = new Intl.DateTimeFormat(undefined, { dateStyle: 'full' });
 	const long = new Intl.DateTimeFormat(undefined, { dateStyle: 'long' });
 	const medium = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
 	const monthDay = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'long' });
@@ -44,48 +46,64 @@
 		return [KIND[s.kind], dates].filter(Boolean).join(' · ');
 	}
 	const photos = (n: number) => `${n.toLocaleString()} ${n === 1 ? 'photo' : 'photos'}`;
+	// A card is two columns wide when most of its photos are wider than they are tall, so they
+	// fill it without much lost. It keeps that width as the photos change.
+	const wide = (s: TodaySection) => s.photos.filter((p) => (p.width ?? 0) > (p.height ?? 0)).length * 2 > s.photos.length;
 </script>
 
-<div class="head">
-	<h1>Today</h1>
-	{#if date}<span class="muted">{long.format(day(date))}</span>{/if}
+<div class="today">
+	<SearchField />
+	<div class="page-head">
+		<div>
+			<h1>Today</h1>
+			<p>{date ? `${full.format(day(date))} · ` : ''}Photos from this day and this week in earlier years</p>
+		</div>
+	</div>
+	{#if failed}<p class="error">{failed}</p>{/if}
+
+	{#if loaded && !sections.length}
+		<p class="muted">Nothing for today yet. Slideshows appear here once photos are indexed: from this day in earlier years, and of a person you have named, a trip and a collection, and a random handful.</p>
+	{/if}
+
+	<!-- Keyed by the day too, so a new day's slideshows start from their first photo. -->
+	<div class="fit">
+		<ul class="cards">
+			{#each sections as s, i (`${date}:${s.key}`)}
+				<li class="card" class:wide={wide(s)}>
+					<Slideshow photos={s.photos} label={s.title} href={s.href} {tick} delay={i * STAGGER} />
+					<div class="foot">
+						<div class="title">
+							<h2>{s.title}</h2>
+							{#if s.href}
+								<a class="all" href={s.href}>{s.count > s.photos.length ? `All ${photos(s.count)}` : photos(s.count)}</a>
+							{:else}
+								<span class="muted all">{photos(s.count)}</span>
+							{/if}
+						</div>
+						<p>{about(s)}</p>
+					</div>
+				</li>
+			{/each}
+		</ul>
+	</div>
 </div>
-{#if failed}<p class="error">{failed}</p>{/if}
-
-{#if loaded && !sections.length}
-	<p class="muted">Nothing for today yet. Slideshows appear here once photos are indexed: from this day in earlier years, and of a person you have named, a trip and a collection, and a random handful.</p>
-{/if}
-
-<!-- Keyed by the day too, so a new day's slideshows start from their first photo. -->
-<ul class="cards">
-	{#each sections as s, i (`${date}:${s.key}`)}
-		<li class="card">
-			<Slideshow photos={s.photos} label={s.title} href={s.href} {tick} delay={i * STAGGER} />
-			<div class="foot">
-				<div>
-					<strong>{s.title}</strong>
-					<div class="muted about">{about(s)}</div>
-				</div>
-				{#if s.href}
-					<a class="all" href={s.href}>{s.count > s.photos.length ? `All ${photos(s.count)}` : photos(s.count)}</a>
-				{:else}
-					<span class="muted all">{photos(s.count)}</span>
-				{/if}
-			</div>
-		</li>
-	{/each}
-</ul>
 
 <style>
-	.head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 16px; }
-	.head h1 { margin: 0; }
-	.cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 520px), 1fr)); gap: 20px; }
-	.card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px; display: grid; gap: 10px; align-content: start; }
-	.foot { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 0 2px; }
-	.foot strong { font-size: 20px; line-height: 1.3; }
-	.about, .all { font-size: 13px; }
-	.all { white-space: nowrap; }
-	a.all { color: var(--muted); text-decoration: none; }
-	a.all:hover { color: var(--fg); text-decoration: underline; }
+	.today { display: flex; flex-direction: column; gap: 24px; }
+	.today > p { margin: 0; }
+	.fit { container-type: inline-size; }
+	/* A wide card goes where there are two columns free, and a narrow one after it fills the gap. */
+	.cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); grid-auto-flow: dense; gap: 20px; }
+	.card { display: flex; flex-direction: column; overflow: hidden; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; }
+	.card.wide { grid-column: span 2; }
+	/* With room for one column only, every card has it. */
+	@container (max-width: 499px) {
+		.card.wide { grid-column: auto; }
+	}
+	.foot { display: flex; flex-direction: column; gap: 3px; padding: 14px 16px 16px; }
+	.title { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+	.title h2 { margin: 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-transform: none; }
+	.all { font-size: 13.5px; font-weight: 600; text-decoration: none; white-space: nowrap; }
+	.foot p { margin: 0; font-size: 13.5px; color: var(--muted); }
 	.error { color: var(--danger); }
 </style>

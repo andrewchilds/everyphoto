@@ -2,10 +2,19 @@
 	import { untrack } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
+	import Calendar from '@lucide/svelte/icons/calendar';
 	import Check from '@lucide/svelte/icons/check';
+	import ChevronRight from '@lucide/svelte/icons/chevron-right';
+	import Droplet from '@lucide/svelte/icons/droplet';
+	import Funnel from '@lucide/svelte/icons/funnel';
+	import Image from '@lucide/svelte/icons/image';
+	import LayoutGrid from '@lucide/svelte/icons/layout-grid';
+	import MapPin from '@lucide/svelte/icons/map-pin';
 	import Play from '@lucide/svelte/icons/play';
+	import Search from '@lucide/svelte/icons/search';
+	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import Star from '@lucide/svelte/icons/star';
-	import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
+	import X from '@lucide/svelte/icons/x';
 	import { api, parseGeo, rangeDates, formatDate, TAG_TYPES, type Geo, type Photo, type Tag } from '#lib/client.ts';
 	import { COLORS } from '#lib/colors.ts';
 	import { STARRED, type Collection } from '#lib/collections.ts';
@@ -50,6 +59,8 @@
 	let wantFaces = $derived(params.get('view') === 'faces');
 	let slideshow = $derived(params.get('view') === 'slideshow');
 	let locationOpen = $state(false);
+	// Which of the Filter menu's submenus is open beside it.
+	let filterSub = $state<'date' | 'color' | null>(null);
 
 	let allTags = $state<Tag[]>([]);
 	let collections = $state<Collection[]>([]);
@@ -76,6 +87,16 @@
 	let collection = $derived(collections.find((c) => c.id === collectionId));
 	let trip = $derived(trips.find((t) => t.id === tripId));
 	let people = $derived(selected.filter((t) => t.type === 'person'));
+	// A face for each person, to go in their chip in the search box; fetched once one is needed.
+	let faceOf = $state.raw<Record<number, number>>({});
+	let facesAsked = false;
+	$effect(() => {
+		if (facesAsked || !selected.some((t) => t.type === 'person') && !excluded.some((t) => t.type === 'person')) return;
+		facesAsked = true;
+		api<{ people: { id: number; samples: number[] }[] }>('/api/people')
+			.then((res) => (faceOf = Object.fromEntries(res.people.filter((p) => p.samples.length).map((p) => [p.id, p.samples[0]]))))
+			.catch(() => {});
+	});
 	let facePerson = $derived(people.length === 1 ? people[0] : null);
 	let faceMode = $derived(wantFaces && facePerson != null);
 	// The server decides the same thing from the tags, so go by what it sent.
@@ -743,7 +764,11 @@
 		const d = new Date(`${key}-01T00:00:00`);
 		return isNaN(d.getTime()) ? key : monthFormat[style].format(d);
 	}
+	// The two bars that stay at the top: the search row, and the count and view controls. What is
+	// between them scrolls away under the first.
 	let filtersHeight = $state(0);
+	let viewbarHeight = $state(0);
+	let barsHeight = $derived(filtersHeight + viewbarHeight);
 
 	// Thumbnail row height, remembered per browser.
 	const TILE = { min: 60, max: 280, initial: 170, key: 'everyphoto.tileSize' };
@@ -814,7 +839,7 @@
 	function measure() {
 		if (!gridEl) return;
 		const rect = gridEl.getBoundingClientRect();
-		stuck = (parseFloat(getComputedStyle(gridEl).getPropertyValue('--header-h')) || 0) + filtersHeight;
+		stuck = (parseFloat(getComputedStyle(gridEl).getPropertyValue('--header-h')) || 0) + barsHeight;
 		viewTop = Math.round(-rect.top / 100) * 100;
 		viewHeight = window.innerHeight;
 		gridTop = Math.round(rect.top + window.scrollY);
@@ -961,33 +986,101 @@
 
 <div class="page" class:shelved={shelfOpen}>
 <section class="filters" bind:offsetHeight={filtersHeight}>
-	<div class="tagbox">
+	<div class="bar">
+	<Dropdown ariaLabel="Filter by date, color or location" active={range !== 'all' || selectedColors.length > 0 || geo != null} onclose={() => (filterSub = null)}>
+		{#snippet label()}<span class="funnel"><Funnel size={16} strokeWidth={1.75} aria-hidden="true" /></span>Filter{/snippet}
+		{#snippet children(close)}
+			<div class="menu plain filter">
+				<button type="button" class:on={filterSub === 'date'} aria-expanded={filterSub === 'date'} onclick={() => (filterSub = filterSub === 'date' ? null : 'date')}>
+					<Calendar size={17} strokeWidth={1.75} aria-hidden="true" /><span class="what">Date</span>
+					{#if range !== 'all'}<span class="muted value">{rangeLabel}</span>{/if}
+					<ChevronRight size={15} strokeWidth={1.75} aria-hidden="true" />
+				</button>
+				{#if colorTags.length}
+					<button type="button" class:on={filterSub === 'color'} aria-expanded={filterSub === 'color'} onclick={() => (filterSub = filterSub === 'color' ? null : 'color')}>
+						<Droplet size={17} strokeWidth={1.75} aria-hidden="true" /><span class="what">Color</span>
+						{#if selectedColors.length}
+							<span class="dots">
+								{#each selectedColors as tag (tag.id)}
+									<span style:background={COLORS[tag.name]}></span>
+								{/each}
+							</span>
+						{/if}
+						<ChevronRight size={15} strokeWidth={1.75} aria-hidden="true" />
+					</button>
+				{/if}
+				<button type="button" onclick={() => (close(), (locationOpen = true))}>
+					<MapPin size={17} strokeWidth={1.75} aria-hidden="true" /><span class="what">Location…</span>
+				</button>
+			</div>
+			{#if filterSub === 'date'}
+				<div class="submenu menu">
+					{#each PRESETS as p (p.value)}
+						<button type="button" aria-current={range === p.value ? 'true' : undefined} onclick={() => (setRange(p.value), close())}>
+							{p.label}
+						</button>
+					{/each}
+					{#if years.length}
+						<hr />
+						<div class="years">
+							{#each years as y (y.year)}
+								<button type="button" aria-current={range === `y${y.year}` ? 'true' : undefined} onclick={() => (setRange(`y${y.year}`), close())}>
+									{y.year}
+									<span class="muted n">{y.count.toLocaleString()}</span>
+								</button>
+							{/each}
+						</div>
+					{/if}
+					<hr />
+					<div class="custom" class:on={range === 'custom'}>
+						<label>From <input type="date" value={from} max={to || undefined} onchange={(e) => setCustom('from', e.currentTarget.value)} /></label>
+						<label>To <input type="date" value={to} min={from || undefined} onchange={(e) => setCustom('to', e.currentTarget.value)} /></label>
+					</div>
+				</div>
+			{:else if filterSub === 'color'}
+				<div class="submenu colors">
+					{#each colorTags as tag (tag.id)}
+						<button
+							type="button"
+							style:background={COLORS[tag.name]}
+							aria-label={tag.name}
+							aria-pressed={selectedIds.includes(tag.id)}
+							title="{tag.name} ({tag.count.toLocaleString()})"
+							onclick={() => toggleTag(tag.id)}
+						></button>
+					{/each}
+				</div>
+			{/if}
+		{/snippet}
+	</Dropdown>
+
+	<div class="tagbox" role="search">
+		<span class="glass"><Search size={18} strokeWidth={1.75} aria-hidden="true" /></span>
 		{#if collectionId}
-			<TagChip tag={{ type: 'collection', name: collection?.name ?? '…' }} onremove={() => setParams({ collection: null })} />
+			<TagChip soft tag={{ type: 'collection', name: collection?.name ?? '…' }} onremove={() => setParams({ collection: null })} />
 		{/if}
 		{#if tripId}
-			<span class="dated" title={trip ? tripDates(trip) : undefined}>
-				<TagChip tag={{ type: 'trip', name: trip?.name ?? '…' }} onremove={() => setParams({ trip: null })} />
-			</span>
+			<TagChip soft tag={{ type: 'trip', name: trip?.name ?? '…' }} title={trip ? tripDates(trip) : undefined} onremove={() => setParams({ trip: null })} />
 		{/if}
 		{#if onDay}
-			<TagChip tag={{ type: 'date', name: onDayLabel }} onremove={() => setParams({ day: null })} />
+			<TagChip soft tag={{ type: 'date', name: onDayLabel }} onremove={() => setParams({ day: null })} />
 		{/if}
 		{#each selected as tag (tag.id)}
-			<TagChip {tag} count={false} title="With this tag. Click for photos without it." onclick={() => negateTag(tag.id, true)} onremove={() => removeTag(tag.id)} />
+			<TagChip soft {tag} face={faceOf[tag.id]} count={false} title="With this {tag.type === 'person' ? 'person' : 'tag'}. Click for photos without." onclick={() => negateTag(tag.id, true)} onremove={() => removeTag(tag.id)} />
 		{/each}
 		{#each excluded as tag (tag.id)}
-			<TagChip {tag} negated count={false} title="Without this tag. Click for photos with it." onclick={() => negateTag(tag.id, false)} onremove={() => removeTag(tag.id)} />
+			<TagChip {tag} face={faceOf[tag.id]} negated count={false} title="Without this {tag.type === 'person' ? 'person' : 'tag'}. Click for photos with." onclick={() => negateTag(tag.id, false)} onremove={() => removeTag(tag.id)} />
 		{/each}
 		{#if geo}
 			<TagChip
+				soft
 				tag={{ type: 'place', name: `within ${geo.km} km of ${geo.lat.toFixed(3)}, ${geo.lon.toFixed(3)}` }}
 				onclick={() => (locationOpen = true)}
 				onremove={() => applyGeo(null)}
 			/>
 		{/if}
 		{#if range !== 'all'}
-			<TagChip tag={{ type: 'date', name: rangeLabel }} onremove={() => setRange('all')} />
+			<TagChip soft tag={{ type: 'date', name: rangeLabel }} onremove={() => setRange('all')} />
 		{/if}
 		<div class="picker">
 			<input
@@ -1002,9 +1095,6 @@
 				onblur={() => setTimeout(() => (pickerOpen = false), 150)}
 				onkeydown={onKey}
 			/>
-			{#if input || hasFilter}
-				<button class="clear" type="button" aria-label="Clear all filters" title="Clear all filters" onmousedown={(e) => e.preventDefault()} onclick={clearAll}>×</button>
-			{/if}
 			{#if pickerOpen && suggestions.length}
 				<ul class="suggestions">
 					{#each suggestions as s, i (s.tag.id)}
@@ -1020,108 +1110,17 @@
 				</ul>
 			{/if}
 		</div>
+		{#if input || hasFilter}
+			<button class="clear" type="button" aria-label="Clear all filters" title="Clear all filters" onmousedown={(e) => e.preventDefault()} onclick={clearAll}><X size={16} strokeWidth={1.75} aria-hidden="true" /></button>
+		{/if}
 	</div>
 
 	{#if collection && collection.count > 0}
 		<button class="btn" type="button" title="Photos outside this collection that look like the ones in it" onclick={() => goto(`/collections/${collection.id}/similar`)}>
-			Find similar
+			<span class="funnel"><Sparkles size={16} strokeWidth={1.75} aria-hidden="true" /></span>Find similar
 		</button>
 	{/if}
-
-	<Dropdown ariaLabel="Date range: {rangeLabel}" active={range !== 'all'}>
-		{#snippet label()}Date{/snippet}
-		{#snippet children(close)}
-			<div class="menu">
-				{#each PRESETS as p (p.value)}
-					<button type="button" aria-current={range === p.value ? 'true' : undefined} onclick={() => (setRange(p.value), close())}>
-						{p.label}
-					</button>
-				{/each}
-				{#if years.length}
-					<hr />
-					<div class="years">
-						{#each years as y (y.year)}
-							<button type="button" aria-current={range === `y${y.year}` ? 'true' : undefined} onclick={() => (setRange(`y${y.year}`), close())}>
-								{y.year}
-								<span class="muted n">{y.count.toLocaleString()}</span>
-							</button>
-						{/each}
-					</div>
-				{/if}
-				<hr />
-				<div class="custom" class:on={range === 'custom'}>
-					<label>From <input type="date" value={from} max={to || undefined} onchange={(e) => setCustom('from', e.currentTarget.value)} /></label>
-					<label>To <input type="date" value={to} min={from || undefined} onchange={(e) => setCustom('to', e.currentTarget.value)} /></label>
-				</div>
-			</div>
-		{/snippet}
-	</Dropdown>
-
-	{#if colorTags.length}
-		<Dropdown ariaLabel="Filter by color" active={selectedColors.length > 0}>
-			{#snippet label()}
-				Color
-				{#if selectedColors.length}
-					<span class="dots">
-						{#each selectedColors as tag (tag.id)}
-							<span style:background={COLORS[tag.name]}></span>
-						{/each}
-					</span>
-				{/if}
-			{/snippet}
-			{#snippet children()}
-				<div class="colors">
-					{#each colorTags as tag (tag.id)}
-						<button
-							type="button"
-							style:background={COLORS[tag.name]}
-							aria-label={tag.name}
-							aria-pressed={selectedIds.includes(tag.id)}
-							title="{tag.name} ({tag.count.toLocaleString()})"
-							onclick={() => toggleTag(tag.id)}
-						></button>
-					{/each}
-				</div>
-			{/snippet}
-		</Dropdown>
-	{/if}
-
-	<button class="btn" class:active={geo != null} type="button" onclick={() => (locationOpen = true)}>Location…</button>
-
-	<Dropdown ariaLabel="View settings" chevron={false} active={view !== 'grid'}>
-		{#snippet label()}<SlidersHorizontal size={16} aria-hidden="true" />{/snippet}
-		{#snippet children()}
-			<div class="view">
-				<div class="stack">
-					<span id="view-mode">View</span>
-					<div class="segments" role="group" aria-labelledby="view-mode">
-						<button type="button" aria-pressed={view === 'grid'} onclick={() => setParams({ view: null })}>Photo grid</button>
-						<button type="button" aria-pressed={view === 'slideshow'} onclick={() => setParams({ view: 'slideshow' })}>Slideshow</button>
-						<button type="button" aria-pressed={view === 'faces'} disabled={!facePerson} onclick={() => setParams({ view: 'faces' })}>Face grid</button>
-					</div>
-				</div>
-				<label class="stack">
-					Thumbnail size
-					<input class="size" type="range" min={TILE.min} max={TILE.max} step="10" bind:value={tileSize} />
-				</label>
-				<div class="stack">
-					<span id="group-by">Group by</span>
-					<div class="segments" role="group" aria-labelledby="group-by">
-						{#each GROUPINGS as g (g)}
-							<button type="button" aria-pressed={groupBy === g} onclick={() => (groupBy = g)}>{GROUP_LABELS[g]}</button>
-						{/each}
-					</div>
-				</div>
-				<p class="muted hint">
-					{#if facePerson}
-						The face grid shows the faces recognized as {facePerson.name} instead of whole photos, to check them and move any that are someone else.
-					{:else}
-						Filter by exactly one person to use the face grid.
-					{/if}
-				</p>
-			</div>
-		{/snippet}
-	</Dropdown>
+	</div>
 
 	{#if showFaces && picked.length}
 		<form class="selection" onsubmit={(e) => (e.preventDefault(), movePicked(moveName))}>
@@ -1215,36 +1214,16 @@
 	{/if}
 </section>
 
-{#if slideshow && total > 0}
-	<!-- Fills the window under the filter bar; the grid and what goes with it are not drawn. -->
-	<div class="slides" style:top="calc(var(--header-h, 0px) + {filtersHeight}px)">
-		<SlideshowView
-			index={slideIndex}
-			count={total}
-			{photoAt}
-			ensure={ensureRange}
-			held={openIndex != null}
-			onindex={showSlide}
-			oninfo={() => (openIndex = openIndex == null ? slideIndex : null)}
-			onstar={toggleStar}
-		/>
-		{#if failed}<p class="error">{failed}</p>{/if}
+{#if !slideshow && visibleFacets.length && total > 0}
+	<div class="facets">
+		<span class="muted lead">Narrow by</span>
+		{#each visibleFacets as tag (tag.id)}
+			<TagChip {tag} onclick={() => addTag(tag.id)} />
+		{/each}
 	</div>
-{:else}
-<div class="summary">
-	<span>
-		{#if failed}
-			<span class="error">{failed}</span>
-		{:else}
-			{total.toLocaleString()} {total === 1 ? 'photo' : 'photos'}
-		{/if}
-	</span>
-	{#if stale}
-		<button class="link" type="button" onclick={refresh}>More photos indexed. Refresh</button>
-	{/if}
-</div>
+{/if}
 
-{#if unnamed}
+{#if unnamed && !slideshow}
 	<form class="naming" onsubmit={(e) => (e.preventDefault(), namePerson())}>
 		<label for="person-name">Who is {unnamed.name}?</label>
 		<input id="person-name" type="text" list="named-people" placeholder="Name" autocomplete="off" bind:value={personName} />
@@ -1258,16 +1237,76 @@
 	</form>
 {/if}
 
-{#if visibleFacets.length && total > 0}
-	<div class="facets">
-		{#each visibleFacets as tag (tag.id)}
-			<TagChip {tag} onclick={() => addTag(tag.id)} />
-		{/each}
+<!-- The count and how the results are shown. Stays under the search row, over the grid or the slideshow. -->
+<div class="viewbar" bind:offsetHeight={viewbarHeight} style:top="calc(var(--header-h, 0px) + {filtersHeight}px)">
+	<div class="inner">
+		<div class="count">
+			<h1>{total.toLocaleString()} {total === 1 ? 'photo' : 'photos'}</h1>
+			{#if failed && !slideshow}<span class="error">{failed}</span>{/if}
+			{#if stale}
+				<button class="link" type="button" onclick={refresh}>More photos indexed. Refresh</button>
+			{/if}
+		</div>
+		<div class="controls">
+			{#if !slideshow}
+				<Dropdown ariaLabel="Group by: {GROUP_LABELS[groupBy]}">
+					{#snippet label()}<span class="muted">Group</span>{GROUP_LABELS[groupBy]}{/snippet}
+					{#snippet children(close)}
+						<div class="menu">
+							{#each GROUPINGS as g (g)}
+								<button type="button" aria-current={groupBy === g ? 'true' : undefined} onclick={() => ((groupBy = g), close())}>{GROUP_LABELS[g]}</button>
+							{/each}
+						</div>
+					{/snippet}
+				</Dropdown>
+				<label class="size">
+					<Image size={13} strokeWidth={1.75} aria-hidden="true" />
+					<input type="range" min={TILE.min} max={TILE.max} step="10" aria-label="Thumbnail size" bind:value={tileSize} />
+					<Image size={19} strokeWidth={1.75} aria-hidden="true" />
+				</label>
+			{/if}
+			<div class="segments icons" role="group" aria-label="View">
+				<button type="button" aria-label="Photo grid" title="Photo grid" aria-pressed={view === 'grid'} onclick={() => setParams({ view: null })}>
+					<LayoutGrid size={17} strokeWidth={1.75} aria-hidden="true" />
+				</button>
+				<button type="button" aria-label="Slideshow" title="Slideshow" aria-pressed={view === 'slideshow'} onclick={() => setParams({ view: 'slideshow' })}>
+					<svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M10.5 9.5l4 2.5-4 2.5z" /></svg>
+				</button>
+				<button
+					type="button"
+					aria-label="Face grid"
+					title={facePerson ? `Face grid: the faces recognized as ${facePerson.name}, to check them and move any that are someone else` : 'Face grid: filter by exactly one person to use it'}
+					aria-pressed={view === 'faces'}
+					disabled={!facePerson}
+					onclick={() => setParams({ view: 'faces' })}
+				>
+					<svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" /><path d="M8.5 14.5a4.5 4.5 0 0 0 7 0M9 9.5v.5M15 9.5v.5" /></svg>
+				</button>
+			</div>
+		</div>
 	</div>
-{/if}
+</div>
 
+{#if slideshow && total > 0}
+	<!-- Fills the window under the two bars; the grid and what goes with it are not drawn. -->
+	<div class="slides" style:top="calc(var(--header-h, 0px) + {barsHeight}px)">
+		<SlideshowView
+			index={slideIndex}
+			count={total}
+			{photoAt}
+			ensure={ensureRange}
+			held={openIndex != null}
+			onindex={showSlide}
+			oninfo={() => (openIndex = openIndex == null ? slideIndex : null)}
+			onstar={toggleStar}
+		/>
+		{#if failed}<p class="error">{failed}</p>{/if}
+	</div>
+{:else}
 {#if total > 0}
-	<div class="months" bind:this={gridEl} bind:clientWidth={gridWidth} style="--filters-h: {filtersHeight}px; --tile-h: {tileSize}px">
+	<!-- Keeps a row wider than the page, while it is being laid out again, from scrolling it sideways. -->
+	<div class="clip">
+	<div class="months" bind:this={gridEl} bind:clientWidth={gridWidth} style="--filters-h: {barsHeight}px; --tile-h: {tileSize}px">
 		{#each layout.months as month, mi (month.key)}
 			<section class="month" style:height="{month.height}px">
 				{#if layout.head}<h2>{labels[mi]}</h2>{/if}
@@ -1341,6 +1380,7 @@
 			</section>
 		{/each}
 	</div>
+	</div>
 	{#if ticks.length}
 		<!-- An overlay scrollbar is drawn over the strip, so the labels keep clear of it (--pad). -->
 		<nav
@@ -1411,91 +1451,90 @@
 
 <style>
 	/* The shelf is fixed to the right edge; the page gives up that width so the grid reflows. */
-	.page { --shelf-w: clamp(340px, 36vw, 560px); }
+	.page { --shelf-w: 372px; }
 	.page.shelved { margin-right: var(--shelf-w); }
 	@media (max-width: 800px) {
 		.page.shelved { margin-right: 0; }
 	}
-	/* Sticks under the app header and spans main's padding so photos don't show beside it. */
+	/* Both bars stick under the navigation and span main's padding so photos don't show beside them. */
 	.filters {
 		position: sticky;
 		top: var(--header-h, 0px);
 		z-index: 4;
 		display: flex;
-		flex-wrap: wrap;
-		gap: 8px;
-		align-items: flex-start;
-		margin: -20px -20px 0;
-		padding: 10px 20px;
+		flex-direction: column;
+		gap: 10px;
+		margin: calc(-1 * var(--main-pad-top, 24px)) calc(-1 * var(--main-pad-x, 32px)) 0;
+		padding: var(--main-pad-top, 24px) var(--main-pad-x, 32px) 10px;
 		background: var(--bg);
 	}
+	.bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; }
+	/* Every control in the row is the height of a one-line search box. */
+	.bar :global(.btn) { min-height: 44px; font-weight: 600; }
+	.funnel { display: flex; color: var(--accent); }
 	.tagbox {
-		flex: 1 1 380px;
+		flex: 1 1 300px;
 		display: flex;
 		flex-wrap: wrap;
 		gap: 6px;
 		align-items: center;
+		box-sizing: border-box;
+		min-height: 44px;
+		min-width: 0;
+		padding: 5px 6px 5px 14px;
 		background: var(--surface);
 		border: 1px solid var(--line);
-		border-radius: 8px;
-		padding: 4px 8px;
-		min-width: 0;
-		font-size: 18px;
+		border-radius: 12px;
 	}
-	.tagbox :global(.chip) { font-size: 16px; }
-	.dated { display: inline-flex; max-width: 100%; }
-	/* Every control in the bar is the same height as a one-line search box. */
-	.tagbox, .filters :global(.btn) { box-sizing: border-box; min-height: 48px; }
-	.filters :global(.btn) { padding-inline: 16px; font-size: 16px; }
-	.filters :global(.btn) { white-space: nowrap; }
-	.filters .btn.active { border-color: var(--accent); }
+	.tagbox:focus-within { border-color: var(--accent); }
+	.glass { display: flex; margin-right: 2px; color: var(--muted); }
 	.picker { position: relative; flex: 1 1 120px; min-width: 0; display: flex; align-items: center; }
-	.picker input { border: 0; background: none; flex: 1; min-width: 0; box-sizing: border-box; padding: 6px; }
+	.picker input { flex: 1; min-width: 0; box-sizing: border-box; padding: 4px 2px; border: 0; background: none; }
+	.picker input:focus { outline: none; }
 	.clear {
 		flex: none;
-		width: 28px;
-		height: 28px;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 32px;
+		height: 32px;
 		padding: 0;
 		border: 0;
-		border-radius: 50%;
+		border-radius: 10px;
 		background: none;
 		color: var(--muted);
-		font-size: 20px;
-		line-height: 1;
 		cursor: pointer;
 	}
 	.clear:hover { color: var(--fg); background: var(--hover); }
-	.picker input:focus { outline: none; }
-	.tagbox:focus-within { border-color: var(--accent); }
 	.suggestions {
 		position: absolute;
-		top: calc(100% + 6px);
+		top: calc(100% + 10px);
 		left: 0;
 		z-index: 4;
 		margin: 0;
-		padding: 4px;
+		padding: 6px;
 		list-style: none;
 		min-width: 340px;
-		font-size: 16px;
 		background: var(--surface);
 		border: 1px solid var(--line);
-		border-radius: 8px;
-		box-shadow: 0 6px 24px rgb(0 0 0 / 0.15);
+		border-radius: 12px;
+		box-shadow: var(--shadow-menu);
 	}
 	.suggestions button {
 		display: flex;
 		gap: 6px;
 		align-items: center;
 		width: 100%;
+		min-height: 36px;
 		border: 0;
 		background: none;
-		padding: 6px 8px;
-		border-radius: 5px;
+		padding: 0 10px;
+		border-radius: 8px;
 		text-align: left;
 		cursor: pointer;
 	}
 	.suggestions button.active, .suggestions button:hover { background: var(--hover); }
-	.suggestions .n { margin-left: auto; font-variant-numeric: tabular-nums; }
+	.suggestions .n { margin-left: auto; padding-left: 12px; font-variant-numeric: tabular-nums; }
 	.suggestions .not { color: var(--danger); font-weight: 600; }
 	.swatch { width: 8px; height: 8px; border-radius: 2px; background: var(--object); }
 	.swatch.person { background: var(--person); }
@@ -1505,26 +1544,29 @@
 	.swatch.date { background: var(--muted); }
 	.swatch.collection { background: var(--star); }
 	.swatch.color { box-shadow: 0 0 0 1px var(--line); }
-	.menu { display: flex; flex-direction: column; min-width: 200px; }
+	.menu { display: flex; flex-direction: column; gap: 2px; min-width: 188px; }
 	.menu button {
 		display: flex;
-		gap: 12px;
+		gap: 10px;
 		align-items: center;
+		min-height: 40px;
 		border: 0;
 		background: none;
-		padding: 6px 8px 6px 26px;
-		border-radius: 5px;
+		padding: 0 10px 0 30px;
+		border-radius: 8px;
+		font-size: 14.5px;
+		font-weight: 500;
 		text-align: left;
 		white-space: nowrap;
 		cursor: pointer;
 	}
-	.menu button:hover, .menu button:focus-visible { background: var(--hover); }
-	/* Tick on the range in effect. */
+	.menu button:hover, .menu button:focus-visible, .menu button.on { background: var(--hover); }
+	/* Tick on the one in effect. */
 	.menu button[aria-current] { position: relative; font-weight: 600; }
 	.menu button[aria-current]::before {
 		content: '';
 		position: absolute;
-		left: 9px;
+		left: 12px;
 		top: 50%;
 		width: 4px;
 		height: 8px;
@@ -1535,72 +1577,104 @@
 	}
 	.menu .n { margin-left: auto; font-weight: 400; font-variant-numeric: tabular-nums; }
 	.menu hr { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid var(--line); }
-	.years { display: flex; flex-direction: column; max-height: 232px; overflow-y: auto; }
+	/* The Filter menu: what can be filtered by, each opening a box of its own beside the menu. */
+	.filter { width: 196px; }
+	.filter button :global(svg) { flex: none; color: var(--muted); }
+	.filter .what { flex: 1; }
+	.filter .value { max-width: 80px; overflow: hidden; text-overflow: ellipsis; font-size: 13px; font-weight: 400; }
+	.submenu {
+		position: absolute;
+		top: -1px;
+		left: calc(100% + 6px);
+		z-index: 1;
+		box-sizing: border-box;
+		padding: 6px;
+		background: var(--surface);
+		border: 1px solid var(--line);
+		border-radius: 12px;
+		box-shadow: var(--shadow-menu);
+	}
+	.submenu.colors { top: 41px; }
+	@media (max-width: 760px) {
+		.submenu, .submenu.colors { position: static; margin-top: 6px; box-shadow: none; }
+	}
+	.years { display: flex; flex-direction: column; gap: 2px; max-height: 232px; overflow-y: auto; }
 	.custom { display: grid; gap: 6px; padding: 4px 8px 6px; }
 	.custom label { display: grid; grid-template-columns: 40px 1fr; align-items: center; color: var(--muted); font-size: 14px; }
 	.custom.on input { border-color: var(--accent); }
 	.dots { display: inline-flex; gap: 3px; }
 	.dots span { width: 10px; height: 10px; border-radius: 50%; box-shadow: 0 0 0 1px var(--line); }
-	.colors { display: grid; grid-template-columns: repeat(6, 22px); gap: 10px; padding: 8px; }
+	.colors { display: flex; flex-wrap: wrap; gap: 8px; width: 200px; padding: 12px; }
 	.colors button {
-		width: 22px;
-		height: 22px;
+		width: 30px;
+		height: 30px;
 		padding: 0;
-		border: 0;
+		border: 1px solid rgb(27 33 30 / 0.18);
 		border-radius: 50%;
-		box-shadow: 0 0 0 1px var(--line);
 		cursor: pointer;
 	}
-	.colors button:hover { transform: scale(1.15); }
+	.colors button:hover { transform: scale(1.1); }
 	.colors button[aria-pressed='true'] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent); }
-	.summary { display: flex; gap: 16px; align-items: center; min-height: 20px; margin: 4px 0 8px; color: var(--muted); font-variant-numeric: tabular-nums; }
 	.naming {
 		display: flex;
 		flex-wrap: wrap;
 		gap: 8px 12px;
 		align-items: center;
-		margin: 0 0 10px;
-		padding: 8px 12px;
+		margin: 0 0 16px;
+		padding: 10px 14px;
 		background: var(--surface);
 		border: 1px solid var(--line);
-		border-radius: 8px;
+		border-radius: 12px;
 	}
 	.naming label { font-weight: 600; }
 	.naming input { width: 220px; }
 	.naming .muted { font-size: 13px; }
-	.view { display: grid; gap: 10px; width: 280px; padding: 8px; }
-	.view .hint { margin: -4px 0 0; font-size: 13px; }
-	.view .stack { display: grid; gap: 6px; }
-	.segments { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
-	.segments button { padding: 4px 0; border: 0; background: none; cursor: pointer; }
-	.segments button + button { border-left: 1px solid var(--line); }
-	.segments button:hover { background: var(--hover); }
-	.segments button:disabled { color: var(--muted); background: none; opacity: 0.6; cursor: default; }
-	.segments button[aria-pressed='true'] { background: var(--accent); color: #fff; }
-	.segments button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-	.size { box-sizing: border-box; width: 100%; min-width: 0; margin: 0; accent-color: var(--accent); cursor: pointer; }
-	.selection { flex: 1 1 100%; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+	/* The second bar, under the first: `top` is set from the first one's height. The rule above it
+	   is as wide as the grid, and the background as wide as the page. */
+	.viewbar {
+		position: sticky;
+		z-index: 3;
+		margin: 0 calc(-1 * var(--main-pad-x, 32px));
+		padding: 0 var(--main-pad-x, 32px);
+		background: var(--bg);
+	}
+	.viewbar .inner { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; padding: 12px 0 10px; border-top: 1px solid var(--line); }
+	.count { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 16px; min-width: 0; }
+	.count h1 { margin: 0; font-size: 22px; letter-spacing: -0.01em; line-height: 1.3; font-variant-numeric: tabular-nums; }
+	.controls { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; }
+	.controls :global(.btn) { min-height: 38px; padding: 0 12px; font-size: 13.5px; }
+	.controls :global(.btn .muted) { font-weight: 400; }
+	.controls .menu { min-width: 120px; }
+	.size { display: inline-flex; align-items: center; gap: 7px; color: var(--muted); }
+	.size input { width: 92px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+	.segments.icons { border-radius: 11px; }
+	.segments.icons button { width: 40px; height: 32px; padding: 0; border-radius: 8px; }
+	.segments.icons button[aria-pressed='true'] { color: var(--accent); }
+	.selection { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 	/* Menus of actions on the selection: no tick column, and a long list of tags scrolls. */
 	.menu.plain { max-height: 320px; overflow-y: auto; }
-	.menu.plain button { padding-left: 8px; }
+	.menu.plain button { padding-left: 10px; }
 	.menu.plain button:disabled { opacity: 0.5; cursor: default; }
 	.menu.plain p { margin: 0; padding: 6px 8px; white-space: nowrap; }
 	.menu .danger { color: var(--danger); font-weight: 600; }
 	.wait { margin: 0; padding: 6px 8px; white-space: nowrap; }
 	.selection > input { width: 200px; }
-	.link { border: 0; background: none; color: var(--accent); cursor: pointer; padding: 0; }
+	.link { border: 0; background: none; color: var(--accent); font-weight: 600; cursor: pointer; padding: 0; }
 	.error { color: var(--danger); }
 	/* One row: chips that don't fit wrap onto a second line, which the fixed height clips.
 	   The 3px padding (canceled by the margin) leaves room for focus outlines. */
 	.facets {
 		display: flex;
 		flex-wrap: wrap;
+		align-items: center;
 		gap: 6px;
-		height: 27px;
+		height: 30px;
 		overflow: hidden;
 		padding: 3px;
-		margin: -3px -3px 5px;
+		margin: -3px -3px 13px;
 	}
+	.facets .lead { margin-right: 2px; font-size: 13px; line-height: 30px; }
+	.clip { margin-inline: -6px; padding-inline: 6px; overflow-x: clip; }
 	/* Heights here are set from the layout in timeline.ts: HEAD for a heading, GAP between tiles. */
 	.month h2 {
 		box-sizing: border-box;
@@ -1614,27 +1688,25 @@
 		padding: 12px 0 6px;
 		background: var(--bg);
 		text-transform: none;
+		font-size: 17px;
 	}
 	.grid { position: relative; }
-	.grid .row { position: absolute; left: 0; right: 0; display: flex; gap: 4px; overflow: hidden; }
+	/* The gap is GAP in timeline.ts. A row can be seen that far outside itself, for the ring round the open photo. */
+	.grid .row { position: absolute; left: 0; right: 0; display: flex; gap: 6px; clip-path: inset(-6px); }
 	.tile {
 		position: relative;
 		flex: none;
 		height: var(--tile-h, 170px);
 		padding: 0;
 		border: 0;
-		background: var(--hover);
-		border-radius: 6px;
-		overflow: hidden;
+		background: var(--placeholder);
+		border-radius: 8px;
 		cursor: pointer;
-		opacity: 0.9;
-		transition: opacity 180ms;
 	}
-	.tile:hover, .tile:focus-within, .tile[aria-current] { opacity: 1; }
-	.tile[aria-current] { outline: 2px solid var(--accent); outline-offset: 2px; }
-	.tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+	.tile[aria-current] { outline: 3px solid var(--accent); outline-offset: 2px; }
+	.tile img { width: 100%; height: 100%; object-fit: cover; display: block; border-radius: 8px; }
 	/* A tile is a button that opens it, with a tick over the corner to select it. */
-	.tile .open { display: block; width: 100%; height: 100%; padding: 0; border: 0; background: none; cursor: pointer; }
+	.tile .open { display: block; width: 100%; height: 100%; padding: 0; border: 0; border-radius: 8px; background: none; cursor: pointer; }
 	.tile .open:focus-visible { outline-offset: -2px; }
 	.tile .check, .tile .star {
 		position: absolute;
@@ -1653,13 +1725,13 @@
 		opacity: 0;
 	}
 	.tile:hover .check, .tile .check:focus-visible, .picking .check, .tile.picked .check { opacity: 1; }
-	.tile .check[aria-pressed='true'] { background: var(--accent); color: #fff; }
+	.tile .check[aria-pressed='true'] { background: var(--accent); color: var(--on-accent); }
 	/* The star sits in the opposite corner: there on hover, and all the time once it is on. */
 	.tile .star { left: auto; right: 6px; border: 0; color: #fff; }
 	.tile:hover .star, .tile .star:focus-visible, .tile .star[aria-pressed='true'] { opacity: 1; }
-	.tile .star[aria-pressed='true'] { color: #ffcc33; }
+	.tile .star[aria-pressed='true'] { color: #f2b91e; }
 	.tile .star[aria-pressed='true'] :global(svg) { fill: currentColor; }
-	.tile.picked { opacity: 1; outline: 3px solid var(--accent); outline-offset: -3px; }
+	.tile.picked { outline: 3px solid var(--accent); outline-offset: -3px; }
 	/* Marks a video, whose tile is a still from it. */
 	.tile .video {
 		position: absolute;
@@ -1733,12 +1805,12 @@
 		background: rgb(255 255 255 / 0.16);
 	}
 	/* The slideshow takes the window under the sticky bars, and makes room for the shelf. */
-	.slides { position: fixed; left: 0; right: 0; bottom: 0; z-index: 1; }
+	.slides { position: fixed; left: var(--sidebar-w, 0px); right: 0; bottom: 0; z-index: 1; }
 	.shelved .slides { right: var(--shelf-w); }
 	@media (max-width: 800px) {
 		.shelved .slides { right: 0; }
 	}
-	.slides .error { position: absolute; top: 10px; left: 14px; z-index: 4; margin: 0; padding: 4px 10px; border-radius: 6px; background: var(--surface); }
+	.slides .error { position: absolute; top: 10px; left: 14px; z-index: 4; margin: 0; padding: 4px 10px; border-radius: 8px; background: var(--surface); }
 	.empty { text-align: center; color: var(--muted); padding: 40px 0; }
 	.empty a { color: var(--accent); }
 </style>

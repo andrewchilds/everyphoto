@@ -14,7 +14,7 @@ const WEEK = 3; // days either side
 /** The fewest photos a person, trip or collection needs to be picked. */
 const MIN = { person: 4, trip: 4, collection: 2 };
 
-type Slide = { id: number; taken_at: string };
+type Slide = TodaySection['photos'][number];
 
 function hash(text: string): number {
 	let h = 2166136261;
@@ -59,7 +59,7 @@ function slides(seed: number, clause: string, ...args: (string | number)[]): { c
 		.all(...args) as number[];
 	const picked = firstShuffled(seed, all, SLIDES);
 	const photos = db
-		.prepare(`SELECT id, taken_at FROM photos WHERE id IN (${picked.map(() => '?').join(',')}) ORDER BY taken_at, id`)
+		.prepare(`SELECT id, taken_at, width, height FROM photos WHERE id IN (${picked.map(() => '?').join(',')}) ORDER BY taken_at, id`)
 		.all(...picked) as Slide[];
 	return { count: all.length, photos };
 }

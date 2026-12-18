@@ -9,6 +9,7 @@
 		active = false,
 		chevron = true,
 		quiet = false,
+		dashed = false,
 		ariaLabel,
 		onclose
 	}: {
@@ -20,6 +21,8 @@
 		chevron?: boolean;
 		/** A trigger with no border or background until it is pointed at, for an icon beside a title. */
 		quiet?: boolean;
+		/** A small dashed pill, for adding to a row of chips. */
+		dashed?: boolean;
 		ariaLabel?: string;
 		onclose?: () => void;
 	} = $props();
@@ -88,6 +91,7 @@
 		class="btn trigger"
 		class:active
 		class:quiet
+		class:dashed
 		type="button"
 		aria-haspopup="true"
 		aria-expanded={open}
@@ -97,8 +101,8 @@
 	>
 		{@render label()}
 		{#if chevron}
-			<svg class="chevron" viewBox="0 0 10 6" width="10" height="6" aria-hidden="true">
-				<path d="M1 1l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" />
+			<svg class="chevron" viewBox="0 0 24 24" width="15" height="15" aria-hidden="true">
+				<path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />
 			</svg>
 		{/if}
 	</button>
@@ -111,10 +115,12 @@
 
 <style>
 	.dropdown { position: relative; display: inline-flex; }
-	.trigger { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
+	.trigger { white-space: nowrap; }
 	.trigger.active { border-color: var(--accent); }
-	.trigger.quiet { padding: 4px 6px; border-color: transparent; background: none; color: var(--muted); }
+	.trigger.quiet { width: 32px; min-height: 32px; padding: 0; border-color: transparent; border-radius: 10px; background: none; color: var(--muted); }
 	.trigger.quiet:hover, .trigger.quiet[aria-expanded='true'] { background: var(--hover); color: var(--fg); }
+	.trigger.dashed { gap: 4px; min-height: 30px; padding: 0 11px; border: 1px dashed var(--dash); border-radius: 999px; background: none; color: var(--muted); font-size: 13.5px; font-weight: 400; }
+	.trigger.dashed:hover, .trigger.dashed[aria-expanded='true'] { background: var(--hover); color: var(--fg); }
 	.chevron { flex: none; color: var(--muted); transition: transform 0.12s; }
 	.trigger[aria-expanded='true'] .chevron { transform: rotate(180deg); }
 	.panel {
@@ -125,11 +131,12 @@
 		box-sizing: border-box;
 		min-width: 100%;
 		max-width: calc(100vw - 16px);
-		padding: 4px;
+		padding: 6px;
 		background: var(--surface);
 		border: 1px solid var(--line);
-		border-radius: 8px;
-		box-shadow: 0 6px 24px rgb(0 0 0 / 0.15);
+		border-radius: 12px;
+		box-shadow: var(--shadow-menu);
+		font-weight: 400;
 	}
 	.panel.right { left: auto; right: 0; }
 </style>

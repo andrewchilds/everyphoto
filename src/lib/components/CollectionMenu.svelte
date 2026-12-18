@@ -61,8 +61,8 @@
 		align-items: center;
 		border: 0;
 		background: none;
-		padding: 6px 8px;
-		border-radius: 5px;
+		padding: 8px 10px;
+		border-radius: 8px;
 		text-align: left;
 		cursor: pointer;
 	}

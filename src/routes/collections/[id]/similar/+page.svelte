@@ -215,7 +215,7 @@
 
 <style>
 	/* The shelf is fixed to the right edge; the page gives up that width so the grid reflows. */
-	.page { --shelf-w: clamp(340px, 36vw, 560px); }
+	.page { --shelf-w: 372px; }
 	.page.shelved { margin-right: var(--shelf-w); }
 	@media (max-width: 800px) {
 		.page.shelved { margin-right: 0; }
@@ -229,15 +229,14 @@
 		flex-wrap: wrap;
 		gap: 8px;
 		align-items: center;
-		margin: -20px -20px 0;
-		padding: 10px 20px;
+		margin: calc(-1 * var(--main-pad-top, 24px)) calc(-1 * var(--main-pad-x, 32px)) 0;
+		padding: var(--main-pad-top, 24px) var(--main-pad-x, 32px) 10px;
 		background: var(--bg);
 	}
 	.title { flex: 1 1 260px; min-width: 0; }
 	.title a { font-size: 13px; text-decoration: none; }
 	.title a:hover { text-decoration: underline; }
 	.title h1 { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-	.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 600; }
 	.intro { max-width: 80ch; margin: 4px 0 12px; }
 	.note { margin: 4px 0 12px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
 	.link { border: 0; background: none; padding: 0; color: var(--accent); cursor: pointer; text-decoration: underline; }

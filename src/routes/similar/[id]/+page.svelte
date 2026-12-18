@@ -159,7 +159,7 @@
 
 <style>
 	/* The shelf is fixed to the right edge; the page gives up that width so the grid reflows. */
-	.page { --shelf-w: clamp(340px, 36vw, 560px); }
+	.page { --shelf-w: 372px; }
 	.page.shelved { margin-right: var(--shelf-w); }
 	@media (max-width: 800px) {
 		.page.shelved { margin-right: 0; }
@@ -173,8 +173,8 @@
 		flex-wrap: wrap;
 		gap: 12px;
 		align-items: center;
-		margin: -20px -20px 0;
-		padding: 10px 20px;
+		margin: calc(-1 * var(--main-pad-top, 24px)) calc(-1 * var(--main-pad-x, 32px)) 0;
+		padding: var(--main-pad-top, 24px) var(--main-pad-x, 32px) 10px;
 		background: var(--bg);
 	}
 	.bar h1 { margin: 0; }

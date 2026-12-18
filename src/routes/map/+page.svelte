@@ -108,8 +108,8 @@
 </div>
 
 <style>
-	.wrap { display: flex; flex-direction: column; height: calc(100vh - 92px); min-height: 360px; }
-	.map { flex: 1; border: 1px solid var(--line); border-radius: 8px; background: var(--hover); z-index: 0; }
+	.wrap { display: flex; flex-direction: column; height: calc(100vh - var(--header-h, 0px) - 56px); min-height: 360px; }
+	.map { flex: 1; border: 1px solid var(--line); border-radius: 16px; background: var(--placeholder); z-index: 0; }
 	.note { margin: 8px 0 0; font-size: 13px; }
 	.map :global(.leaflet-container) { font: inherit; }
 	.map :global(.pile) { cursor: pointer; }
@@ -125,7 +125,7 @@
 		border-radius: 2px;
 		box-shadow: 0 1px 4px rgb(0 0 0 / 0.45);
 	}
-	.map :global(.pile:hover img:last-of-type) { outline: 2px solid #2f5fd0; }
+	.map :global(.pile:hover img:last-of-type) { outline: 2px solid #1d6b57; }
 	.map :global(.pile .badge) {
 		position: absolute;
 		top: -9px;

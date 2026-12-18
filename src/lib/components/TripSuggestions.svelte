@@ -175,6 +175,5 @@
 	tr.none .folder, tr.none .num { color: var(--muted); }
 	.note { margin: 8px 0 0; font-size: 13px; }
 	.actions { display: flex; gap: 8px; margin-top: 12px; }
-	.primary { border-color: var(--accent); color: var(--accent); }
 	.error { color: var(--danger); margin: 8px 0 0; }
 </style>

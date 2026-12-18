@@ -258,7 +258,6 @@
 	.confirm { display: flex; gap: 8px; align-items: center; }
 	form { display: flex; gap: 8px; flex-wrap: wrap; }
 	form input { flex: 1 1 280px; }
-	.primary { border-color: var(--accent); color: var(--accent); }
 	.danger { border-color: var(--danger); color: var(--danger); }
 	.error { color: var(--danger); }
 	dl { display: flex; gap: 12px; flex-wrap: wrap; margin: 0 0 8px; }

@@ -22,6 +22,8 @@
 		"start": "vite build && HOST=127.0.0.1 PORT=41733 SHUTDOWN_TIMEOUT=2 node build"
 	},
 	"devDependencies": {
+		"@fontsource-variable/bricolage-grotesque": "^5.3.2",
+		"@fontsource-variable/figtree": "^5.3.1",
 		"@sveltejs/adapter-node": "^6.0.6",
 		"@sveltejs/kit": "^3.2.0",
 		"@sveltejs/vite-plugin-svelte": "^7.3.1",

@@ -76,7 +76,7 @@
 		<a class="name" {href} title={name}>{@render icon?.()}<span class="text">{name}</span></a>
 		{#if onrename}
 			<Dropdown ariaLabel="Actions for {name}" chevron={false} quiet onclose={() => (confirming = false)}>
-				{#snippet label()}<Ellipsis size={18} aria-hidden="true" />{/snippet}
+				{#snippet label()}<Ellipsis size={18} strokeWidth={1.75} aria-hidden="true" />{/snippet}
 				{#snippet children(close)}
 					<div class="menu">
 						<button type="button" onclick={() => (close(), (editing = true))}>{rename}</button>
@@ -101,13 +101,13 @@
 </div>
 
 <style>
-	.title { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 34px; min-width: 0; }
-	.name { display: flex; align-items: center; gap: 6px; min-width: 0; padding: 0 2px; color: inherit; font-size: 20px; font-weight: 600; line-height: 1.3; text-decoration: none; }
+	.title { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 32px; min-width: 0; }
+	.name { display: flex; align-items: center; gap: 6px; min-width: 0; color: inherit; font-family: var(--display); font-size: 18px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.3; text-decoration: none; }
 	.name .text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 	.name:hover .text { text-decoration: underline; }
-	input { flex: 1; padding: 4px 8px; font-size: 19px; }
-	.menu { display: flex; flex-direction: column; min-width: 150px; }
-	.menu button { border: 0; background: none; padding: 6px 10px; border-radius: 5px; text-align: left; white-space: nowrap; cursor: pointer; }
+	.title input { flex: 1; padding: 4px 8px; font-size: 17px; }
+	.menu { display: flex; flex-direction: column; gap: 2px; min-width: 150px; }
+	.menu button { min-height: 36px; border: 0; background: none; padding: 0 10px; border-radius: 8px; font-size: 14.5px; text-align: left; white-space: nowrap; cursor: pointer; }
 	.menu button:hover, .menu button:focus-visible { background: var(--hover); }
 	.menu .danger { color: var(--danger); font-weight: 600; }
 </style>

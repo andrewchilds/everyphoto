@@ -1,6 +1,16 @@
 <script lang="ts">
+	import Briefcase from '@lucide/svelte/icons/briefcase';
+	import Calendar from '@lucide/svelte/icons/calendar';
+	import ChevronLeft from '@lucide/svelte/icons/chevron-left';
+	import ChevronRight from '@lucide/svelte/icons/chevron-right';
+	import Cloud from '@lucide/svelte/icons/cloud';
+	import Ellipsis from '@lucide/svelte/icons/ellipsis';
+	import Folder from '@lucide/svelte/icons/folder';
+	import MapPin from '@lucide/svelte/icons/map-pin';
 	import Plus from '@lucide/svelte/icons/plus';
+	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import Star from '@lucide/svelte/icons/star';
+	import X from '@lucide/svelte/icons/x';
 	import { api, formatDate, TAG_TYPES, type Photo, type PhotoDetail, type Tag } from '#lib/client.ts';
 	import { STARRED, type Collection } from '#lib/collections.ts';
 	import { cubicOut } from 'svelte/easing';
@@ -65,6 +75,7 @@
 		failed = null;
 		confirming = null;
 		unplayable = false;
+		renaming = null;
 		void load(photoId);
 	});
 
@@ -119,8 +130,36 @@
 		if (changed != null) oncollection(changed);
 	}
 
-	// Tag types with a "+" after their tags, shown even when the photo has none.
+	// Tag types with "Add" after their tags, shown even when the photo has none.
 	const ADDABLE: string[] = ['theme', 'object'];
+	const HEADINGS: Record<string, string> = { theme: 'Themes', object: 'Objects', text: 'Text', color: 'Colors' };
+
+	// The face whose name is being changed: a named one shows its name until "Change" is clicked.
+	let renaming = $state<number | null>(null);
+
+	const dateOnly = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' });
+	const timeOnly = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' });
+	let taken = $derived.by(() => {
+		const iso = detail?.taken_at ?? photo.taken_at;
+		const d = new Date(iso);
+		return isNaN(d.getTime()) ? { date: iso, time: '' } : { date: dateOnly.format(d), time: timeOnly.format(d) };
+	});
+	/** The file's name, and the folders it is in below the home folder: the last three when there are more. */
+	let file = $derived.by(() => {
+		const parts = (detail?.path ?? '').split('/').filter(Boolean);
+		const name = parts.pop() ?? '';
+		const dirs = parts[0] === 'Users' ? parts.slice(2) : parts;
+		return { name, folders: dirs.length > 3 ? ['…', ...dirs.slice(-3)] : dirs };
+	});
+	let onlineHint = $derived(
+		!detail?.online_only
+			? ''
+			: detail.from_dropbox
+				? 'The file is not on this Mac, so the original is fetched from Dropbox and kept for a day.'
+				: detail.playable
+					? 'The file is not on this Mac, so the video is played from Dropbox.'
+					: 'The file is not on this Mac, so this is the copy Everyphoto kept. Download it in Dropbox to see the original.'
+	);
 	const allTags = () => api<{ tags: Tag[] }>('/api/tags');
 
 	/** Give the photo a tag of this type by name, creating the tag if there isn't one. */
@@ -152,6 +191,12 @@
 	function focus(node: HTMLElement) {
 		node.focus();
 	}
+	/** The box for a name that "Change" opened starts with the focus, and its text selected. */
+	function focusIf(node: HTMLInputElement, on: boolean) {
+		if (!on) return;
+		node.focus();
+		node.select();
+	}
 
 	const size = (bytes: number) => (bytes > 1e6 ? `${(bytes / 1e6).toFixed(1)} MB` : `${Math.round(bytes / 1e3)} KB`);
 </script>
@@ -159,15 +204,18 @@
 <svelte:window onkeydown={onkey} />
 
 <!-- A panel beside the photo grid: the photo on top, its details underneath. -->
-<aside aria-label="Selected photo" transition:fly|global={slide}>
+<aside aria-label="Photo details" transition:fly|global={slide}>
 	<div class="top">
-		<button class="btn icon" type="button" aria-label="Previous photo" disabled={index === 0} onclick={() => step(-1)}>‹</button>
-		<button class="btn icon" type="button" aria-label="Next photo" disabled={index >= count - 1} onclick={() => step(1)}>›</button>
-		<strong>{formatDate(detail?.taken_at ?? photo.taken_at)}</strong>
-		<button class="btn icon star" type="button" aria-label="Starred" aria-pressed={photo.starred === 1} title={photo.starred ? 'Remove from Starred' : 'Add to Starred'} onclick={onstar}>
-			<Star size={16} aria-hidden="true" />
+		<button class="icon" type="button" aria-label="Previous photo" disabled={index === 0} onclick={() => step(-1)}><ChevronLeft size={18} strokeWidth={1.75} aria-hidden="true" /></button>
+		<button class="icon" type="button" aria-label="Next photo" disabled={index >= count - 1} onclick={() => step(1)}><ChevronRight size={18} strokeWidth={1.75} aria-hidden="true" /></button>
+		<div class="when">
+			<strong>{taken.date}</strong>
+			{#if taken.time}<span>{taken.time}</span>{/if}
+		</div>
+		<button class="icon star" type="button" aria-label="Starred" aria-pressed={photo.starred === 1} title={photo.starred ? 'Remove from Starred' : 'Add to Starred'} onclick={onstar}>
+			<Star size={18} strokeWidth={1.75} aria-hidden="true" />
 		</button>
-		<button class="btn icon" type="button" aria-label="Close" onclick={onclose}>×</button>
+		<button class="icon" type="button" aria-label="Close details" onclick={onclose}><X size={18} strokeWidth={1.75} aria-hidden="true" /></button>
 	</div>
 
 	{#if photo.video && detail?.playable && !unplayable}
@@ -202,21 +250,36 @@
 		</button>
 	{/if}
 
-	<div class="details">
-		{#if failed}<p class="error">{failed}</p>{/if}
-		{#if detail}
-			<p class="path">{detail.path}</p>
-			<p class="muted meta">
-				{#if photo.video}{(detail.playable && !unplayable ? 'Video' : unplayable ? 'Video that could not be played, showing a still' : 'Video, showing a still') + ' · '}{/if}{detail.width} × {detail.height}{#if detail.size}{' · ' + size(detail.size)}{/if}
-				{#if detail.from_dropbox}· <span title="The file is not on this Mac, so the original is fetched from Dropbox and kept for a day.">online-only, from Dropbox</span>
-				{:else if detail.online_only && detail.playable}· <span title="The file is not on this Mac, so the video is played from Dropbox.">online-only, played from Dropbox</span>
-				{:else if detail.online_only}· <span title="The file is not on this Mac, so this is the copy Everyphoto kept. Download it in Dropbox to see the original.">online-only, showing a cached copy</span>{/if}
-				{#if detail.taken_src !== 'exif'}· date from {detail.taken_src === 'name' ? 'filename' : 'file modified time'}{/if}
-			</p>
-			<div class="actions">
-				<button class="btn" type="button" onclick={() => api(`/api/photos/${detail!.id}/reveal`, {})}>Show in Finder</button>
+	{#if failed}<p class="error">{failed}</p>{/if}
+	{#if detail}
+		<div class="file">
+			<div class="name">{file.name}</div>
+			<div class="where" title={detail.path}><Folder size={15} strokeWidth={1.75} aria-hidden="true" /><span>{file.folders.join(' › ')}</span></div>
+			<div class="meta">
+				<span>
+					{#if photo.video}{(detail.playable && !unplayable ? 'Video' : unplayable ? 'Video that could not be played, showing a still' : 'Video, showing a still') + ' · '}{/if}{detail.width} × {detail.height}{#if detail.size}{' · ' + size(detail.size)}{/if}{#if detail.taken_src !== 'exif'}{' · date from ' + (detail.taken_src === 'name' ? 'filename' : 'file modified time')}{/if}
+				</span>
+				{#if detail.online_only}
+					<span class="online" title={onlineHint}><Cloud size={14} strokeWidth={1.75} aria-hidden="true" />Online-only</span>
+				{/if}
+			</div>
+		</div>
+
+		<div class="actions">
+			<button class="btn primary" type="button" onclick={() => api(`/api/photos/${detail!.id}/reveal`, {})}>Show in Finder</button>
+			<Dropdown ariaLabel="Add to a collection" chevron={false}>
+				{#snippet label()}<span class="plus"><Plus size={15} strokeWidth={1.75} aria-hidden="true" /></span>Add to collection{/snippet}
+				{#snippet children(close)}
+					<CollectionMenu
+						collections={otherCollections}
+						onadd={(c) => (close(), setCollection({ add: c.id }))}
+						oncreate={(name) => (close(), setCollection({ create: name }))}
+					/>
+				{/snippet}
+			</Dropdown>
+			<span class="more">
 				<Dropdown ariaLabel="More actions" chevron={false} onclose={() => (confirming = null)}>
-					{#snippet label()}<span class="dots" aria-hidden="true">⋯</span>{/snippet}
+					{#snippet label()}<Ellipsis size={18} strokeWidth={1.75} aria-hidden="true" />{/snippet}
 					{#snippet children(close)}
 						<div class="menu">
 							{#if confirming === 'index'}
@@ -232,106 +295,114 @@
 						</div>
 					{/snippet}
 				</Dropdown>
-			</div>
-			{@const day = detail.taken_at.slice(0, 10)}
+			</span>
+		</div>
 
-			<h2>See also</h2>
-			<div class="also">
-				{#if detail.trip}
-					<a href="/?trip={detail.trip.id}" onclick={onclose}>Photos from {detail.trip.name}</a>
-				{/if}
-				{#if detail.lat != null && detail.lon != null}
-					<a href="/?geo={detail.lat.toFixed(5)},{detail.lon.toFixed(5)},1" title="Within 1 km of {detail.lat.toFixed(4)}, {detail.lon.toFixed(4)}" onclick={onclose}>Photos from nearby</a>
-				{/if}
-				<a href="/?range=custom&from={day}&to={day}" onclick={onclose}>Photos from this day</a>
-				{#if !photo.video}
-					<a href="/similar/{detail.id}" onclick={onclose}>Visually similar photos</a>
-				{/if}
-			</div>
+		{#if inCollections.length}
+			<section>
+				<h3>Collections</h3>
+				<div class="tags">
+					{#each inCollections as c (c.id)}
+						<TagChip soft tag={{ type: 'collection', name: c.name }} href="/?collection={c.id}" onremove={() => setCollection({ remove: c.id })} />
+					{/each}
+				</div>
+			</section>
+		{/if}
 
-			<h2>Collections</h2>
-			<div class="tags">
-				{#each inCollections as c (c.id)}
-					<TagChip tag={{ type: 'collection', name: c.name }} href="/?collection={c.id}" onremove={() => setCollection({ remove: c.id })} />
-				{/each}
-				<Dropdown ariaLabel="Add to a collection">
-					{#snippet label()}Add to collection{/snippet}
-					{#snippet children(close)}
-						<CollectionMenu
-							collections={otherCollections}
-							onadd={(c) => (close(), setCollection({ add: c.id }))}
-							oncreate={(name) => (close(), setCollection({ create: name }))}
-						/>
-					{/snippet}
-				</Dropdown>
-			</div>
-
-			{#if detail.faces.length}
-				<h2>People</h2>
+		{#if detail.faces.length}
+			<section>
+				<h3>People</h3>
 				<ul class="faces">
 					{#each detail.faces as face (face.id)}
+						{@const named = face.tag_id != null && !face.auto}
 						<li>
 							{#if face.tag_id != null}
-							<a class="face" href="/?tags={face.tag_id}" title="Photos of {face.name}" aria-label="Photos of {face.name}"><img src="/api/faces/{face.id}" alt="" /></a>
-						{:else}
-							<img src="/api/faces/{face.id}" alt="" />
-						{/if}
-							<input
-								type="text"
-								list="people-names"
-								aria-label="Name for this face"
-								placeholder="Who is this?"
-								value={face.auto ? '' : (face.name ?? '')}
-								onchange={(e) => nameFace(face.id, face.auto ? null : face.name, e.currentTarget.value)}
-							/>
-							{#if face.auto}<a class="unnamed" href="/?tags={face.tag_id}" title="Photos of {face.name}">{face.name}</a>{/if}
+								<a class="face" href="/?tags={face.tag_id}" title="Photos of {face.name}" aria-label="Photos of {face.name}"><img src="/api/faces/{face.id}" alt="" /></a>
+							{:else}
+								<img src="/api/faces/{face.id}" alt="" />
+							{/if}
+							{#if named && renaming !== face.id}
+								<a class="who" href="/?tags={face.tag_id}" title="Photos of {face.name}">{face.name}</a>
+								<button class="change" type="button" onclick={() => (renaming = face.id)}>Change</button>
+							{:else}
+								<input
+									type="text"
+									list="people-names"
+									aria-label="Name for this face"
+									placeholder="Who is this?"
+									value={named ? face.name : ''}
+									use:focusIf={named}
+									onblur={() => renaming === face.id && (renaming = null)}
+									onchange={(e) => nameFace(face.id, named ? face.name : null, e.currentTarget.value)}
+								/>
+								{#if face.auto}<a class="unnamed" href="/?tags={face.tag_id}" title="Photos of {face.name}">{face.name}</a>{/if}
+							{/if}
 						</li>
 					{/each}
 				</ul>
 				<datalist id="people-names">
 					{#each people as name}<option value={name}></option>{/each}
 				</datalist>
-			{/if}
+			</section>
+		{/if}
 
-			{#each TAG_TYPES.filter((t) => t !== 'person') as type}
-				{@const tags = detail.tags.filter((t) => t.type === type)}
-				{@const addable = ADDABLE.includes(type)}
-				{#if tags.length || addable}
-					<h2>{type}</h2>
+		{#each TAG_TYPES.filter((t) => t !== 'person') as type}
+			{@const tags = detail.tags.filter((t) => t.type === type)}
+			{@const addable = ADDABLE.includes(type)}
+			{#if tags.length || addable}
+				<section>
+					<h3>{HEADINGS[type] ?? type}</h3>
 					<div class="tags">
 						{#each tags as tag (tag.id)}
-							<TagChip {tag} href="/?tags={tag.id}" />
+							<TagChip soft {tag} href="/?tags={tag.id}" />
 						{/each}
 						{#if addable}
-							<span class="add" title="Add {type}">
-								<Dropdown ariaLabel="Add {type}" chevron={false}>
-									{#snippet label()}<Plus size={15} aria-hidden="true" />{/snippet}
-									{#snippet children(close)}
-										{#await allTags()}
-											<p class="muted wait">Loading…</p>
-										{:then res}
-											<TagMenu
-												{type}
-												tags={res.tags.filter((t) => t.type === type && !tags.some((has) => has.id === t.id))}
-												onadd={(name) => (close(), addTag(type, name))}
-											/>
-										{:catch e}
-											<p class="error wait">{e.message}</p>
-										{/await}
-									{/snippet}
-								</Dropdown>
-							</span>
+							<Dropdown ariaLabel="Add {type}" chevron={false} dashed>
+								{#snippet label()}<Plus size={13} strokeWidth={1.75} aria-hidden="true" />Add{/snippet}
+								{#snippet children(close)}
+									{#await allTags()}
+										<p class="muted wait">Loading…</p>
+									{:then res}
+										<TagMenu
+											{type}
+											tags={res.tags.filter((t) => t.type === type && !tags.some((has) => has.id === t.id))}
+											onadd={(name) => (close(), addTag(type, name))}
+										/>
+									{:catch e}
+										<p class="error wait">{e.message}</p>
+									{/await}
+								{/snippet}
+							</Dropdown>
 						{/if}
 					</div>
-				{/if}
-			{/each}
-
-			{#if detail.text}
-				<h2>Recognized text</h2>
-				<pre>{detail.text}</pre>
+				</section>
 			{/if}
+		{/each}
+
+		{@const day = detail.taken_at.slice(0, 10)}
+		<section>
+			<h3>See also</h3>
+			<div class="also">
+				{#if detail.trip}
+					<a href="/?trip={detail.trip.id}" onclick={onclose}><Briefcase size={18} strokeWidth={1.75} aria-hidden="true" /><span>Photos from {detail.trip.name}</span><ChevronRight size={16} strokeWidth={1.75} aria-hidden="true" /></a>
+				{/if}
+				{#if detail.lat != null && detail.lon != null}
+					<a href="/?geo={detail.lat.toFixed(5)},{detail.lon.toFixed(5)},1" title="Within 1 km of {detail.lat.toFixed(4)}, {detail.lon.toFixed(4)}" onclick={onclose}><MapPin size={18} strokeWidth={1.75} aria-hidden="true" /><span>Photos from nearby</span><ChevronRight size={16} strokeWidth={1.75} aria-hidden="true" /></a>
+				{/if}
+				<a href="/?range=custom&from={day}&to={day}" onclick={onclose}><Calendar size={18} strokeWidth={1.75} aria-hidden="true" /><span>Photos from this day</span><ChevronRight size={16} strokeWidth={1.75} aria-hidden="true" /></a>
+				{#if !photo.video}
+					<a href="/similar/{detail.id}" onclick={onclose}><Sparkles size={18} strokeWidth={1.75} aria-hidden="true" /><span>Visually similar photos</span><ChevronRight size={16} strokeWidth={1.75} aria-hidden="true" /></a>
+				{/if}
+			</div>
+		</section>
+
+		{#if detail.text}
+			<section>
+				<h3>Recognized text</h3>
+				<pre>{detail.text}</pre>
+			</section>
 		{/if}
-	</div>
+	{/if}
 </aside>
 
 {#if zoomed}
@@ -343,19 +414,23 @@
 {/if}
 
 <style>
-	h2 { font-size: 15px; margin: 24px 0 8px; }
 	aside {
 		position: fixed;
 		top: var(--header-h, 0px);
 		right: 0;
 		bottom: 0;
 		z-index: 5;
+		display: flex;
+		flex-direction: column;
+		gap: 18px;
 		box-sizing: border-box;
-		width: var(--shelf-w, 440px);
+		width: var(--shelf-w, 372px);
 		overflow-y: auto;
+		padding: 0 20px 24px;
 		background: var(--surface);
 		border-left: 1px solid var(--line);
 	}
+	aside > * { flex: none; }
 	.top {
 		position: sticky;
 		top: 0;
@@ -363,26 +438,43 @@
 		display: flex;
 		align-items: center;
 		gap: 6px;
-		padding: 10px 12px;
+		margin-bottom: -8px;
+		padding: 16px 0 10px;
 		background: var(--surface);
 	}
-	.top strong { margin-left: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-	.icon { width: 30px; height: 30px; padding: 0; font-size: 18px; line-height: 1; flex: none; }
-	.star { display: grid; place-items: center; margin-left: auto; }
-	.star[aria-pressed='true'] { color: var(--star); }
-	.star[aria-pressed='true'] :global(svg) { fill: currentColor; }
+	.when { flex: 1; min-width: 0; display: flex; flex-direction: column; padding-left: 6px; }
+	.when strong { font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.when span { font-size: 13px; color: var(--muted); }
+	.icon {
+		flex: none;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		width: 36px;
+		height: 36px;
+		padding: 0;
+		border: 1px solid var(--line);
+		border-radius: 10px;
+		background: var(--surface);
+		cursor: pointer;
+	}
+	.icon:hover { background: var(--hover); }
+	.icon:disabled { opacity: 0.5; cursor: default; }
+	.star[aria-pressed='true'] { color: var(--star-line); }
+	.star[aria-pressed='true'] :global(svg) { fill: var(--star); }
 	.photo {
 		display: block;
 		width: 100%;
 		max-height: 60vh;
 		padding: 0;
 		border: 0;
-		background: var(--hover) center / contain no-repeat;
+		border-radius: 12px;
+		overflow: hidden;
+		background: var(--placeholder) center / contain no-repeat;
 		cursor: zoom-in;
 	}
 	video.photo { background-color: #0c0c0d; cursor: auto; object-fit: contain; }
 	.photo img { display: block; width: 100%; height: 100%; object-fit: contain; }
-	.details { padding: 4px 16px 20px; }
 	.zoom {
 		position: fixed;
 		inset: 0;
@@ -396,46 +488,57 @@
 		cursor: zoom-out;
 	}
 	.zoom img { max-width: 100%; max-height: 100vh; object-fit: contain; }
-	.path { font-size: 13px; overflow-wrap: anywhere; margin: 12px 0 4px; }
-	.meta { font-size: 13px; margin: 0 0 12px; }
-	.also { display: flex; flex-wrap: wrap; gap: 8px; }
-	.also a {
-		padding: 6px 12px;
-		border: 1px solid var(--line);
-		border-radius: 6px;
-		background: var(--surface);
-		color: inherit;
-		text-decoration: none;
-	}
-	.also a:hover { background: var(--hover); }
-	.actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-	.dots { font-size: 16px; line-height: 1; }
-	.menu { display: flex; flex-direction: column; }
+	.file { display: flex; flex-direction: column; gap: 6px; }
+	.name { font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+	.where { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+	.where :global(svg) { flex: none; }
+	.where span { overflow-wrap: anywhere; }
+	.meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+	.online { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border: 1px solid var(--line); border-radius: 999px; background: var(--bg); color: var(--fg); font-weight: 500; }
+	.online :global(svg) { color: var(--muted); }
+	.actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+	.actions :global(.btn) { padding: 0 11px; }
+	.actions .primary { min-height: 40px; }
+	.plus { display: flex; color: var(--muted); }
+	.more :global(.trigger) { width: 40px; padding: 0; }
+	.menu { display: flex; flex-direction: column; gap: 2px; }
 	.menu button {
+		min-height: 36px;
 		border: 0;
 		background: none;
-		padding: 6px 10px;
-		border-radius: 5px;
+		padding: 0 10px;
+		border-radius: 8px;
+		font-size: 14.5px;
 		text-align: left;
 		white-space: nowrap;
 		cursor: pointer;
 	}
 	.menu button:hover, .menu button:focus-visible { background: var(--hover); }
 	.menu .danger { color: var(--danger); font-weight: 600; }
+	section { display: flex; flex-direction: column; gap: 8px; }
+	h3 { margin: 0; font-size: 13px; font-weight: 600; color: var(--muted); }
 	.faces { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-	.faces li { display: flex; align-items: center; gap: 8px; }
-	.faces img { display: block; width: 44px; height: 44px; border-radius: 6px; flex: none; }
-	.face { flex: none; border-radius: 6px; }
+	.faces li { display: flex; align-items: center; gap: 10px; min-height: 40px; }
+	.faces img { display: block; width: 40px; height: 40px; border-radius: 50%; object-fit: cover; flex: none; }
+	.face { flex: none; border-radius: 50%; }
 	.face:hover img { opacity: 0.85; }
+	.who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: inherit; font-weight: 600; text-decoration: none; }
+	.who:hover { color: inherit; text-decoration: underline; }
+	.change { height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: none; color: var(--accent); font-size: 13.5px; font-weight: 600; cursor: pointer; }
+	.change:hover { background: var(--hover); }
 	.faces input { flex: 1; }
-	.unnamed { font-size: 13px; white-space: nowrap; color: var(--accent); text-decoration: none; }
+	.unnamed { font-size: 13px; white-space: nowrap; text-decoration: none; }
 	.unnamed:hover { text-decoration: underline; }
 	.tags { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
-	.add { display: inline-flex; }
-	.add :global(.trigger) { padding: 5px; }
+	.also { display: flex; flex-direction: column; border-bottom: 1px solid var(--line); }
+	.also a { display: flex; align-items: center; gap: 10px; min-height: 44px; border-top: 1px solid var(--line); color: var(--fg); text-decoration: none; font-size: 14.5px; font-weight: 500; }
+	.also a span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.also a :global(svg) { flex: none; color: var(--accent); }
+	.also a :global(svg:last-child) { color: var(--muted); }
+	.also a:hover span { text-decoration: underline; }
 	.wait { margin: 0; padding: 6px 8px; white-space: nowrap; }
 	pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 13px; margin: 0; color: var(--muted); }
-	.error { color: var(--danger); }
+	.error { margin: 0; color: var(--danger); }
 	@media (max-width: 800px) {
 		aside { left: 0; width: auto; border-left: 0; }
 	}

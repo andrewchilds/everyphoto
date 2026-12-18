@@ -68,11 +68,16 @@ There is no test suite. Verify changes by running the app and exercising the API
   (`listTimeline` in `query.ts`), `src/lib/timeline.ts` lays the whole grid out from that, and the
   page fetches photo rows from `/api/photos?offset=` only for rows near the viewport. Keep the
   shape encoding in `query.ts` and `timeline.ts` in sync, and `HEAD`/`GAP` in `timeline.ts` in sync
-  with the `.month h2` height and tile gap in the page's CSS. "Group by" in the view settings
+  with the `.month h2` height and tile gap in the page's CSS. "Group" in the view bar
   (month, year or none; kept in `localStorage`) merges the months on the client with `groupMonths`,
   so `layout.months` holds groups; the date list and `activeKey` still work from the raw months. Photos are addressed by their index
   in the result set, so anything that changes the result set must go through `load()`.
-- The Photos page has three views, chosen in the view settings and kept in `?view=`: the photo grid
+- The Photos page has two bars that stay at the top: the search row (`.filters`: the Filter menu,
+  with Date and Color opening beside it and Location… opening the dialog, then the search box),
+  and under it the view bar (`.viewbar`: the count, Group, the thumbnail size and the three view
+  buttons). The "Narrow by" chips between them scroll away. The grid's sticky headings and the
+  slideshow start below both (`barsHeight`).
+- The Photos page has three views, chosen with the buttons in the view bar and kept in `?view=`: the photo grid
   (no value), `slideshow`, and `faces`, the face grid, which needs exactly one person in the filter.
   `view=faces` changes the query; `view=slideshow` doesn't, so the page reloads on a change to
   `filterKey` (the query string it sends), not to the URL. The slideshow (`SlideshowView.svelte`)
@@ -129,12 +134,13 @@ There is no test suite. Verify changes by running the app and exercising the API
   card's menu sets `trips.hidden`, which a recomputed trip keeps with the row: `listTrips` leaves
   hidden trips out (so the search box and Today do too), `?trip=<id>` still works for one, and the
   Trips page lists them at the bottom with "Show again". The Trips page has two views, kept in
-  `localStorage`: the cards, and a timeline (`TripTimeline.svelte`) with a row for each year and
-  each trip a block from its first day to its last, in a color made from its id, holding frames
-  that each show one of its photos. The blocks are laid out in pixels from the row's width, short
-  trips widened to one frame (`TILE`) and moved apart. Every trip's name is under its block, on the first line down with room for it,
-  its width measured on a canvas; keep `FRAME`, `LINE` and `EDGE` there in sync
-  with its CSS.
+  `localStorage`: the cards, and a timeline (`TripTimeline.svelte`) with the months once across the
+  top and a row for each year, one without trips a slim dashed row. Each trip is a pill, a photo
+  and its name, at the day it started; near the end of the row the pill runs back from there. The
+  pills are laid out in pixels from the row's width, a name's width measured on a canvas: one that
+  would run into another goes in a second lane and the row grows, and a run of three or more that
+  two lanes can't hold becomes one pill ("3 trips") that opens a list of them. Keep `PILL`, `LANE`,
+  `CHROME`, `PILE_CHROME` and `FAN` there in sync with its CSS.
 - A photo's `lat` and `lon` are from its file unless `photos.geo_src` says otherwise: `manual` for
   one the user gave it ("Set location…" on a selection, `SetLocationDialog.svelte`,
   `/api/photos/location`, `positions.ts`) and `folder` for one that came with a suggested trip.
@@ -161,7 +167,8 @@ There is no test suite. Verify changes by running the app and exercising the API
   free of `Math.random()` and the clock. The browser sends its own date as `?date=`. Videos are
   left out. The page counts a `tick` up every `HOLD` ms and each slideshow moves on `STAGGER` ms
   after the one before it, so they change together in a ripple; one whose next photo hasn't loaded
-  sits that change out. A click on a slideshow's photo opens the section's `href` (the Photos page filtered
+  sits that change out. A card is two columns wide when most of its photos are wider than they are
+  tall, and every photo covers the card's picture area. A click on a slideshow's photo opens the section's `href` (the Photos page filtered
   to what it was picked from; `?day=` for On This Day) with `view=slideshow&photo=<id>`. The Photos page
   shows everything the filter matches, so more than the section counts: videos, and for On This Day
   the years that have a slideshow of their own. A slideshow shows a photo's thumbnail until `/api/photos/<id>/image` arrives over it, and loads that for the photo on show
@@ -256,7 +263,16 @@ There is no test suite. Verify changes by running the app and exercising the API
   tag was `grey`; `open()` in `db.ts` renames it, and `dominantColors` still takes `grey` from a
   helper built before the change.
 - UI: plain CSS with the color tokens defined in `src/routes/+layout.svelte`; support light and
-  dark. No CSS framework.
+  dark. No CSS framework. The fonts are Figtree and, for titles (`--display`), Bricolage Grotesque,
+  from the `@fontsource-variable` packages, so nothing is fetched. `button.btn` (with `.primary`),
+  `.segments` and `.page-head` are global. Icons are `@lucide/svelte` at `strokeWidth={1.75}`.
+- The navigation is a sidebar in `+layout.svelte`, and a bar across the top in a window narrower
+  than `NARROW`. A page's sticky or fixed bars keep clear of it with `--header-h` (the top bar's
+  height, 0 beside a sidebar) and `--sidebar-w`, and undo main's padding with `--main-pad-top` and
+  `--main-pad-x`. Today, Collections and Trips start with `SearchField.svelte`, which opens the
+  Photos page with what was typed as `?q=`.
+- `TagChip.svelte` is a pill with the tag's name and no type: `soft` for a filter in effect or a
+  tag a photo has, an icon for a collection, trip, date or place, and `face` for a person's face.
 - `bin/`, `models/` and `build/` are generated and git-ignored.
 - The app used to be called Photomap. `db.ts` keeps using `~/Library/Application Support/photomap`
   and `photomap.db` when they exist and still reads `PHOTOMAP_DATA`, and `+layout.svelte` moves the old `photomap.*` `localStorage`

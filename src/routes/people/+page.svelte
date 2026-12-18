@@ -96,10 +96,10 @@
 <style>
 	.intro { max-width: 70ch; }
 	.cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); gap: 16px; }
-	.card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px; display: grid; gap: 8px; align-content: start; }
+	.card { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; padding: 8px; display: grid; gap: 8px; align-content: start; }
 	/* A square: one face fills it, four make a 2x2 grid. */
-	.samples { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 3px; aspect-ratio: 1; }
-	.samples img { width: 100%; height: 100%; object-fit: cover; border-radius: 4px; display: block; }
+	.samples { border-radius: 10px; overflow: hidden; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 3px; aspect-ratio: 1; }
+	.samples img { width: 100%; height: 100%; object-fit: cover; display: block; }
 	.samples img:only-child { grid-area: 1 / 1 / -1 / -1; }
 	.count { font-size: 13px; }
 	.unnamed-head { display: flex; align-items: baseline; gap: 16px; margin-top: 24px; }

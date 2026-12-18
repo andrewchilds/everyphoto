@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { api } from '#lib/client.ts';
 	import CardTitle from '#lib/components/CardTitle.svelte';
+	import SearchField from '#lib/components/SearchField.svelte';
 	import TripSuggestions from '#lib/components/TripSuggestions.svelte';
 	import TripTimeline from '#lib/components/TripTimeline.svelte';
 	import { tripDates, type Trip, type TripSuggestion } from '#lib/trips.ts';
@@ -63,6 +64,12 @@
 		return out;
 	});
 
+	let summary = $derived.by(() => {
+		const count = `${trips.length.toLocaleString()} ${trips.length === 1 ? 'trip' : 'trips'}`;
+		const [first, last] = [trips.at(-1)?.start_at.slice(0, 4), trips[0]?.start_at.slice(0, 4)];
+		return first === last ? `${count}, ${first}` : `${count}, ${first} to ${last}`;
+	});
+
 	const days = (t: Trip) => {
 		const n = Math.round((Date.parse(t.end_at.slice(0, 10)) - Date.parse(t.start_at.slice(0, 10))) / 86400e3) + 1;
 		return `${n} ${n === 1 ? 'day' : 'days'}`;
@@ -98,20 +105,27 @@
 	}
 </script>
 
-<div class="head">
-	<h1>Trips</h1>
-	{#if trips.length}
-		<div class="segments" role="group" aria-label="View">
-			{#each Object.entries(VIEWS) as [v, label] (v)}
-				<button type="button" aria-pressed={view === v} onclick={() => show(v as View)}>{label}</button>
-			{/each}
-		</div>
-	{/if}
-	{#if suggestions.length}
-		<button class="btn possible" type="button" onclick={() => (suggesting = true)}>
-			{suggestions.length} possible {suggestions.length === 1 ? 'trip' : 'trips'} found in folder names
-		</button>
-	{/if}
+<div class="trips">
+<SearchField />
+<div class="page-head">
+	<div>
+		<h1>Trips</h1>
+		{#if trips.length}<p>{summary}</p>{/if}
+	</div>
+	<div class="tools">
+		{#if suggestions.length}
+			<button class="btn possible" type="button" onclick={() => (suggesting = true)}>
+				{suggestions.length} possible {suggestions.length === 1 ? 'trip' : 'trips'} found in folder names
+			</button>
+		{/if}
+		{#if trips.length}
+			<div class="segments" role="group" aria-label="View">
+				{#each Object.entries(VIEWS) as [v, label] (v)}
+					<button type="button" aria-pressed={view === v} onclick={() => show(v as View)}>{label}</button>
+				{/each}
+			</div>
+		{/if}
+	</div>
 </div>
 {#if suggesting}
 	<TripSuggestions {suggestions} onchange={() => Promise.all([load(), loadSuggestions()]).then(() => {})} onclose={() => (suggesting = false)} />
@@ -126,6 +140,7 @@
 	<TripTimeline {trips} />
 {/if}
 {#each view === 'cards' ? years : [] as y (y.year)}
+	<section>
 	<h2>{y.year}</h2>
 	<ul class="cards">
 		{#each y.trips as t (t.id)}
@@ -135,6 +150,7 @@
 						<img src="/api/photos/{id}/thumb" alt="" loading="lazy" />
 					{/each}
 				</a>
+				<div class="body">
 				<CardTitle
 					name={t.name}
 					href="/?trip={t.id}"
@@ -149,9 +165,11 @@
 					<span class="muted">{days(t)} · {t.count.toLocaleString()} {t.count === 1 ? 'photo' : 'photos'}</span>
 				</div>
 				{#if t.places.length > 1}<div class="places muted">{places(t)}</div>{/if}
+				</div>
 			</li>
 		{/each}
 	</ul>
+	</section>
 {/each}
 
 {#if hidden.length}
@@ -168,31 +186,28 @@
 		</ul>
 	</details>
 {/if}
+</div>
 
 <style>
-	.head { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin-bottom: 16px; }
-	.head h1 { margin: 0; }
-	.segments { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
-	.segments button { padding: 4px 14px; border: 0; background: none; cursor: pointer; }
-	.segments button + button { border-left: 1px solid var(--line); }
-	.segments button:hover { background: var(--hover); }
-	.segments button[aria-pressed='true'] { background: var(--accent); color: #fff; }
-	.segments button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-	.possible { margin-left: auto; border-color: var(--trip); color: var(--trip); }
-	h2 { font-variant-numeric: tabular-nums; }
-	.hidden { margin-top: 32px; font-size: 13px; }
+	.trips { display: flex; flex-direction: column; gap: 24px; }
+	.trips > p { margin: 0; }
+	.tools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+	.possible { min-height: 44px; border-color: var(--accent); color: var(--accent); }
+	section h2 { margin: 0 0 12px; font-size: 20px; font-variant-numeric: tabular-nums; }
+	.hidden { font-size: 13.5px; }
 	.hidden summary { cursor: pointer; width: fit-content; }
 	.hidden ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
 	.hidden li { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 	.hidden a { color: inherit; font-weight: 600; }
-	.cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 16px; }
-	.card { background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 10px; display: grid; gap: 8px; align-content: start; }
-	.covers { display: grid; grid-template-columns: repeat(2, 1fr); gap: 3px; grid-auto-rows: minmax(0, 1fr); aspect-ratio: 3 / 2; border-radius: 4px; overflow: hidden; background: var(--hover); }
+	.cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr)); gap: 20px; }
+	.card { display: flex; flex-direction: column; padding: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 16px; }
+	.covers { display: grid; grid-template-columns: repeat(2, 1fr); gap: 3px; grid-auto-rows: minmax(0, 1fr); height: 225px; border-radius: 10px; overflow: hidden; background: var(--placeholder); }
 	.covers img { width: 100%; height: 100%; min-height: 0; object-fit: cover; display: block; }
 	/* One or three covers: the first spans the full width. */
 	.covers img:first-child:nth-last-child(odd) { grid-column: 1 / -1; }
-	.covers:hover img { opacity: 0.9; }
-	.foot { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 13px; }
-	.places { font-size: 13px; }
+	.covers:hover img { opacity: 0.92; }
+	.body { display: flex; flex-direction: column; gap: 2px; padding: 12px 8px 6px; }
+	.foot { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 13.5px; }
+	.places { font-size: 13.5px; }
 	.error { color: var(--danger); }
 </style>

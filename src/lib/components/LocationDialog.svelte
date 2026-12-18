@@ -224,7 +224,6 @@
 	footer { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 16px; }
 	footer input { width: 80px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 5px 6px; }
 	.spacer { flex: 1; }
-	.primary { border-color: var(--accent); color: var(--accent); }
 	.map :global(.geo-handle) {
 		background: #2f5fd0;
 		border: 2px solid #fff;

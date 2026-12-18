@@ -69,8 +69,8 @@
 		{/if}
 	{/each}
 	<div class="caption">
-		<span>{date(photos[current].taken_at)}</span>
-		{#if count > 1}<span class="n">{current + 1} / {count}</span>{/if}
+		{#if date(photos[current].taken_at)}<span>{date(photos[current].taken_at)}</span>{/if}
+		{#if count > 1}<span class="n">{current + 1} of {count}</span>{/if}
 	</div>
 	{#if href}
 		<a class="open" href="{href}{href.includes('?') ? '&' : '?'}view=slideshow&photo={photos[current].id}" aria-label="Open {label} as a slideshow from this photo"></a>
@@ -82,34 +82,34 @@
 </div>
 
 <style>
-	.show { position: relative; aspect-ratio: 3 / 2; overflow: hidden; border-radius: 6px; background: #111; color: #fff; }
+	/* Fills the top of its card, which rounds the corners. Every photo covers it: no bars beside one. */
+	.show { position: relative; height: 300px; overflow: hidden; background: var(--placeholder); color: #fff; }
 	/* The new photo fades in on top of the last one, which stays as it was until it is covered. */
-	.slide { position: absolute; inset: 0; opacity: 0; background: #111; }
+	.slide { position: absolute; inset: 0; opacity: 0; background: var(--placeholder); }
 	.slide.on.quick { transition-duration: 80ms; }
 	.slide.was { opacity: 1; z-index: 1; }
 	.slide.on { opacity: 1; z-index: 2; transition: opacity 1.5s ease-in-out; }
-	.photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+	.photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center 35%; }
 	.caption {
-		position: absolute; z-index: 3; left: 0; right: 0; bottom: 0;
+		position: absolute; z-index: 3; left: 12px; right: 12px; bottom: 12px;
 		display: flex; justify-content: space-between; gap: 12px;
-		padding: 28px 12px 9px; font-size: 14px; pointer-events: none;
-		background: linear-gradient(transparent, rgb(0 0 0 / 0.6));
-		text-shadow: 0 1px 2px rgb(0 0 0 / 0.6);
+		font-size: 12.5px; font-weight: 500; pointer-events: none;
 	}
+	.caption span { padding: 4px 10px; border-radius: 999px; background: rgb(20 24 22 / 0.66); white-space: nowrap; }
+	.n { margin-left: auto; font-variant-numeric: tabular-nums; }
 	/* Over the photo and under the arrows. */
 	.open { position: absolute; inset: 0; z-index: 3; }
 	.open:focus-visible { outline-offset: -3px; }
-	.n { font-variant-numeric: tabular-nums; opacity: 0.85; }
 	.nav {
 		position: absolute; z-index: 3; top: 50%; translate: 0 -50%;
 		display: grid; place-items: center; width: 34px; height: 34px; padding: 0;
-		border: 0; border-radius: 50%; background: rgb(0 0 0 / 0.45); color: #fff; cursor: pointer;
+		border: 0; border-radius: 50%; background: rgb(20 24 22 / 0.5); color: #fff; cursor: pointer;
 		opacity: 0; transition: opacity 0.15s;
 	}
 	.prev { left: 10px; }
 	.next { right: 10px; }
 	.show:hover .nav, .nav:focus-visible { opacity: 1; }
-	.nav:hover { background: rgb(0 0 0 / 0.7); }
+	.nav:hover { background: rgb(20 24 22 / 0.75); }
 	@media (prefers-reduced-motion: reduce) {
 		.slide.on { transition: none; }
 	}

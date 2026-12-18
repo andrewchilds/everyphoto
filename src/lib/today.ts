@@ -11,7 +11,7 @@ export type TodaySection = {
 	to?: string;
 	href?: string;
 	count: number;
-	photos: { id: number; taken_at: string }[];
+	photos: { id: number; taken_at: string; width: number | null; height: number | null }[];
 };
 
 const pad = (n: number) => String(n).padStart(2, '0');
