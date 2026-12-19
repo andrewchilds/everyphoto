@@ -61,6 +61,15 @@ There is no test suite. Verify changes by running the app and exercising the API
   `db.ts` (schema, SQL functions) or the worker loop need a server restart to take effect.
 - Schema changes: add an idempotent migration in `open()` in `db.ts` (see the `lat`/`lon`
   columns). Existing databases must keep working; backfill in the worker if needed.
+- `photos.rel_path` is the path below the photo's library folder (`roots.path`) and is unique with
+  `root_id`, so an index still holds when a library folder is somewhere else. For the file itself,
+  select `FILE` from `db.ts`: SQL for the whole path, in a query of `photos` under that name. Only
+  the scan in `worker.ts` reads `rel_path` as it is stored (and `IS_VIDEO`, for the extension). One
+  library folder can't be inside another (`/api/roots`), or its photos would be indexed twice.
+  `relativePaths` in `db.ts` makes the table again for a database from 1.0.0 or before, where the
+  column was `path` and held the whole path. It has a new name so that those builds fail on a
+  newer database, and don't drop every photo as gone. The keys of the trip suggestions the user
+  turned down hold a folder's path the same way.
 - Photo filter state lives in the URL (`tags`, `not`, `range`, `from`, `to`, `q`, `geo`, `collection`, `trip`, `day`, `similar`). Add new
   filters to `parseFilter` and `where` in `query.ts` so photos, facets and map queries all honor
   them. `parseFilter` is async, because of `similar`.

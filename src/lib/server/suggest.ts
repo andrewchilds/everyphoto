@@ -3,8 +3,8 @@
 // place its folder names, and the runs of those away from home that the rules in trips.ts would
 // call trips are suggested. Nothing is stored until the user makes one (`makeTrip`), which gives
 // the photos those positions, with `geo_src = 'folder'`, and lets the trips be worked out again.
-import { basename, dirname, sep } from 'node:path';
-import { db, getSetting, setSetting } from './db';
+import { basename, dirname, relative, sep } from 'node:path';
+import { db, FILE, getSetting, setSetting } from './db';
 import { distanceKm, placesNamed } from './places';
 import { setPositions } from './positions';
 import { possibleTrips, renameTrip, tripCovering, tripSpan, tripSpans } from './trips';
@@ -33,7 +33,7 @@ type Folder = {
 function folders(): { byDir: Map<string, Folder>; roots: string[] } {
 	const roots = (db.prepare('SELECT path FROM roots').pluck().all() as string[]).sort((a, b) => b.length - a.length);
 	const rows = db
-		.prepare("SELECT id, path, taken_at, taken_src = 'exif' FROM photos WHERE status = 'done' AND lat IS NULL ORDER BY taken_at, id")
+		.prepare(`SELECT id, ${FILE}, taken_at, taken_src = 'exif' FROM photos WHERE status = 'done' AND lat IS NULL ORDER BY taken_at, id`)
 		.raw()
 		.all() as [number, string, string, number][];
 	const byDir = new Map<string, Folder>();
@@ -116,7 +116,11 @@ function find(): Found[] {
 		cohere(matched);
 		const top = shared(matched.map((f) => f.named), roots);
 		const biggest = matched.reduce((a, b) => (b.ids.length > a.ids.length ? b : a));
-		const key = `${top ?? biggest.dir}|${start_at.slice(0, 10)}`;
+		// Known by its folder's path below the library folder, like a photo, so that the ones the
+		// user turned down stay turned down when the library folder is somewhere else.
+		const folder = top ?? biggest.dir;
+		const root = roots.find((r) => folder === r || folder.startsWith(r + sep));
+		const key = `${root ? relative(root, folder) : folder}|${start_at.slice(0, 10)}`;
 		if (dismissed.has(key)) continue;
 		// The folders beside them that no place was found for, so that they can be given one.
 		const rest = top ? [...byDir.values()].filter((f) => !f.place && (f.dir === top || f.dir.startsWith(top + sep))) : [];

@@ -6,7 +6,7 @@ import { existsSync, readdirSync, rmSync } from 'node:fs';
 import { opendir, stat } from 'node:fs/promises';
 import { extname, join, basename } from 'node:path';
 import { createInterface } from 'node:readline';
-import { db, DOWNLOAD_DIR, FACE_DIR, getSetting, PREVIEW_DIR, setSetting, tagId, THUMB_DIR } from './db';
+import { db, DOWNLOAD_DIR, FACE_DIR, FILE, getSetting, PREVIEW_DIR, setSetting, tagId, THUMB_DIR } from './db';
 import { prunePreviews, recompressDerived } from './derived';
 import { download, DropboxError, dropboxConnected, dropboxFolder, pruneOriginals } from './dropbox';
 import { assignPerson, embed, faceModelAvailable, invalidateCentroids, toBlob } from './faces';
@@ -170,12 +170,12 @@ class Worker {
 			type Known = { id: number; size: number; mtime: number; status: string; online_only: number };
 			const known = new Map<string, Known>();
 			for (const row of db
-				.prepare('SELECT id, path, size, mtime, status, online_only FROM photos WHERE root_id = ?')
+				.prepare('SELECT id, rel_path AS path, size, mtime, status, online_only FROM photos WHERE root_id = ?')
 				.iterate(rootId) as IterableIterator<Known & { path: string }>) {
 				known.set(row.path, row);
 			}
 			const insert = db.prepare(
-				'INSERT INTO photos(root_id, path, size, mtime, taken_at, taken_src, status, online_only) VALUES(?, ?, ?, ?, ?, ?, ?, ?)'
+				'INSERT INTO photos(root_id, rel_path, size, mtime, taken_at, taken_src, status, online_only) VALUES(?, ?, ?, ?, ?, ?, ?, ?)'
 			);
 			const update = db.prepare(
 				'UPDATE photos SET size = ?, mtime = ?, status = ?, online_only = ?, error = NULL WHERE id = ?'
@@ -192,7 +192,8 @@ class Worker {
 				this.kick();
 			};
 
-			const walk = async (dir: string) => {
+			// `below` is the folder's path under the library folder, which is what the index holds.
+			const walk = async (dir: string, below: string) => {
 				let handle;
 				try {
 					handle = await opendir(dir);
@@ -202,8 +203,9 @@ class Worker {
 				for await (const entry of handle) {
 					if (entry.name.startsWith('.')) continue;
 					const full = join(dir, entry.name);
+					const path = below + entry.name;
 					if (entry.isDirectory()) {
-						await walk(full);
+						await walk(full, path + '/');
 						continue;
 					}
 					if (!entry.isFile() || !EXTENSIONS.has(extname(entry.name).toLowerCase())) continue;
@@ -213,16 +215,16 @@ class Worker {
 					} catch {
 						continue;
 					}
-					seen.add(full);
+					seen.add(path);
 					const mtime = Math.floor(st.mtimeMs);
 					// Zero-byte files are cloud placeholders (e.g. Dropbox online-only): nothing to read.
 					const placeholder = st.size === 0 ? 1 : 0;
 					const status = placeholder ? 'offline' : 'pending';
-					const prev = known.get(full);
+					const prev = known.get(path);
 					if (!prev) {
 						const named = dateFromName(entry.name);
 						batch.push(() =>
-							insert.run(rootId, full, st.size, mtime, named ?? localIso(st.mtime), named ? 'name' : 'mtime', status, placeholder)
+							insert.run(rootId, path, st.size, mtime, named ?? localIso(st.mtime), named ? 'name' : 'mtime', status, placeholder)
 						);
 					} else if (prev.status === 'removed') {
 						if (prev.online_only !== placeholder) batch.push(() => setOnlineOnly.run(placeholder, prev.id));
@@ -245,7 +247,7 @@ class Worker {
 					if (batch.length >= 500) flush();
 				}
 			};
-			await walk(rootPath);
+			await walk(rootPath, '');
 			flush();
 
 			// Forget photos whose files are gone (only if the root itself is still reachable).
@@ -282,25 +284,25 @@ class Worker {
 
 	private async loop() {
 		const next = db.prepare(
-			"SELECT id, path FROM photos WHERE status = 'pending' ORDER BY taken_at DESC LIMIT 1"
+			`SELECT id, ${FILE} AS path FROM photos WHERE status = 'pending' ORDER BY taken_at DESC LIMIT 1`
 		);
-		const geoBackfill = db.prepare("SELECT id, path FROM photos WHERE status = 'done' AND geo_scanned = 0 AND online_only = 0 LIMIT 1");
-		const colorBackfill = db.prepare("SELECT id, path FROM photos WHERE status = 'done' AND color_scanned = 0 LIMIT 1");
+		const geoBackfill = db.prepare(`SELECT id, ${FILE} AS path FROM photos WHERE status = 'done' AND geo_scanned = 0 AND online_only = 0 LIMIT 1`);
+		const colorBackfill = db.prepare(`SELECT id, ${FILE} AS path FROM photos WHERE status = 'done' AND color_scanned = 0 LIMIT 1`);
 		const printBackfill = db.prepare(
-			"SELECT id, path, online_only FROM photos WHERE status = 'done' AND print_scanned = 0 LIMIT 1"
+			`SELECT id, ${FILE} AS path, online_only FROM photos WHERE status = 'done' AND print_scanned = 0 LIMIT 1`
 		);
 		const faceBackfill = db.prepare(
 			// Named, because the planner otherwise walks every done photo through photos_status.
-			"SELECT id, path FROM photos INDEXED BY photos_faces_recrop WHERE status = 'done' AND faces_cropped = 0 AND online_only = 0 LIMIT 1"
+			`SELECT id, ${FILE} AS path FROM photos INDEXED BY photos_faces_recrop WHERE status = 'done' AND faces_cropped = 0 AND online_only = 0 LIMIT 1`
 		);
 		// The same for placeholders in the Dropbox folder, whose originals are fetched for it.
 		const remoteFaceBackfill = db.prepare(
-			"SELECT id, path FROM photos INDEXED BY photos_faces_recrop_remote WHERE status = 'done' AND faces_cropped = 0 AND online_only = 1 AND substr(path, 1, ?) = ? ORDER BY id LIMIT ?"
+			`SELECT id, ${FILE} AS path FROM photos INDEXED BY photos_faces_recrop_remote WHERE status = 'done' AND faces_cropped = 0 AND online_only = 1 AND substr(${FILE}, 1, ?) = ? ORDER BY id LIMIT ?`
 		);
 		const setFacesCropped = db.prepare('UPDATE photos SET faces_cropped = 1 WHERE id = ?');
 		// Placeholders in the Dropbox folder, which can be fetched through the API instead.
 		const nextRemote = db.prepare(
-			"SELECT id, path FROM photos WHERE status = 'offline' AND substr(path, 1, ?) = ? ORDER BY taken_at DESC, id LIMIT ?"
+			`SELECT id, ${FILE} AS path FROM photos WHERE status = 'offline' AND substr(${FILE}, 1, ?) = ? ORDER BY taken_at DESC, id LIMIT ?`
 		);
 		while (this.running) {
 			if (this.paused || !this.helperAvailable) {
@@ -841,7 +843,7 @@ export type TrashResult = { removed: number; failed: { id: number; message: stri
  * in `failed`.
  */
 export async function trashPhotos(ids: number[]): Promise<TrashResult> {
-	const find = db.prepare('SELECT path FROM photos WHERE id = ?').pluck();
+	const find = db.prepare(`SELECT ${FILE} FROM photos WHERE id = ?`).pluck();
 	const result: TrashResult = { removed: 0, failed: [] };
 	// A batch at a time, to stay well inside the limit on a command's arguments.
 	for (let i = 0; i < ids.length; i += 100) {

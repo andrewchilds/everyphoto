@@ -28,6 +28,64 @@ for (const dir of [DATA_DIR, THUMB_DIR, FACE_DIR, PREVIEW_DIR, DOWNLOAD_DIR, ORI
 // Survive Vite HMR: keep one connection per process.
 const g = globalThis as unknown as { __everyphotoDb?: Database.Database };
 
+/**
+ * SQL for where a photo's file is, in a query of `photos` under that name. `photos.rel_path` is
+ * the path below the photo's library folder, so that an index still holds when the folder is
+ * somewhere else: on another Mac, or under another name.
+ */
+export const FILE = "(SELECT rtrim(r.path, '/') || '/' || photos.rel_path FROM roots r WHERE r.id = photos.root_id)";
+
+const WHOLE_PATH = 'path TEXT NOT NULL UNIQUE';
+
+/**
+ * Make the paths of photos relative to their library folders, in a database from before they
+ * were. The column was unique, which SQLite can't take back, so the table is made again: under
+ * another name, then put in place of the old one, with foreign keys off so that dropping the old
+ * one deletes nothing that refers to it. `made` is the statement that made the table, with the
+ * columns added to it since.
+ *
+ * The column gets a new name, so that a build from before fails on this database: it would take
+ * every path for a file it had not seen, and drop every photo it knew as gone.
+ */
+function relativePaths(db: Database.Database, made: string) {
+	const indexes = db
+		.prepare("SELECT sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'photos' AND sql IS NOT NULL")
+		.pluck()
+		.all() as string[];
+	const roots = (db.prepare('SELECT path FROM roots').pluck().all() as string[]).sort((a, b) => b.length - a.length);
+	const dismissed = db.prepare("SELECT value FROM settings WHERE key = 'trips.dismissed'").pluck().get() as string | undefined;
+	db.pragma('foreign_keys = OFF');
+	try {
+		db.transaction(() => {
+			db.exec(made.replace(/^CREATE TABLE\s+"?photos"?/, 'CREATE TABLE photos_new').replace(WHOLE_PATH, 'rel_path TEXT NOT NULL'));
+			// A path that isn't in its library folder stays whole: no file is found for it, and the
+			// scan drops the row.
+			db.exec(`
+				INSERT INTO photos_new SELECT * FROM photos;
+				UPDATE photos_new SET rel_path = substr(photos_new.rel_path, length(rtrim(r.path, '/')) + 2)
+				FROM roots r
+				WHERE r.id = photos_new.root_id
+				  AND substr(photos_new.rel_path, 1, length(rtrim(r.path, '/')) + 1) = rtrim(r.path, '/') || '/';
+				DROP TABLE photos;
+				ALTER TABLE photos_new RENAME TO photos;
+			`);
+			for (const sql of indexes) db.exec(sql);
+			// The suggested trips the user turned down are known by their folder (suggest.ts).
+			if (dismissed) {
+				const keys = (JSON.parse(dismissed) as string[]).map((key) => {
+					const root = roots.find((r) => key.startsWith(r + '/') || key.startsWith(r + '|'));
+					return root ? key.slice(root.length).replace(/^\//, '') : key;
+				});
+				db.prepare("UPDATE settings SET value = ? WHERE key = 'trips.dismissed'").run(JSON.stringify(keys));
+			}
+			const broken = db.pragma('foreign_key_check') as unknown[];
+			if (broken.length) throw new Error(`Could not make photo paths relative: ${broken.length} rows would lose their photo`);
+		})();
+	} finally {
+		db.pragma('foreign_keys = ON');
+	}
+}
+
 function open(): Database.Database {
 	const legacy = join(DATA_DIR, 'photomap.db');
 	const db = new Database(existsSync(legacy) ? legacy : join(DATA_DIR, 'everyphoto.db'));
@@ -45,7 +103,7 @@ function open(): Database.Database {
 		CREATE TABLE IF NOT EXISTS photos (
 			id INTEGER PRIMARY KEY,
 			root_id INTEGER NOT NULL REFERENCES roots(id) ON DELETE CASCADE,
-			path TEXT NOT NULL UNIQUE,
+			rel_path TEXT NOT NULL,           -- below the library folder: '2012/lisbon/IMG_0001.jpg'
 			size INTEGER NOT NULL,
 			mtime INTEGER NOT NULL,
 			-- local wall-clock time, 'YYYY-MM-DDTHH:MM:SS'
@@ -59,7 +117,6 @@ function open(): Database.Database {
 		);
 		CREATE INDEX IF NOT EXISTS photos_taken ON photos(taken_at DESC, id DESC);
 		CREATE INDEX IF NOT EXISTS photos_status ON photos(status, taken_at DESC);
-		CREATE INDEX IF NOT EXISTS photos_root ON photos(root_id);
 
 		CREATE TABLE IF NOT EXISTS tags (
 			id INTEGER PRIMARY KEY,
@@ -132,6 +189,15 @@ function open(): Database.Database {
 			vec BLOB NOT NULL
 		);
 	`);
+	// A photo's path was the whole of it, in a column called path that was unique by itself.
+	const made = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'photos'").pluck().get() as string;
+	if (made.includes(WHOLE_PATH)) relativePaths(db, made);
+	// photos_root was the same without the path.
+	db.exec(`
+		DROP INDEX IF EXISTS photos_root;
+		CREATE UNIQUE INDEX IF NOT EXISTS photos_file ON photos(root_id, rel_path);
+	`);
+
 	// Geolocation columns (added after the first release).
 	const cols = (db.prepare('PRAGMA table_info(photos)').all() as { name: string }[]).map((c) => c.name);
 	if (!cols.includes('lat')) {

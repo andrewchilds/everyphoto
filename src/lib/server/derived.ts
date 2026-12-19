@@ -5,7 +5,7 @@ import { execFile } from 'node:child_process';
 import { mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { DATA_DIR, db, getSetting, PREVIEW_DIR, setSetting, THUMB_DIR } from './db';
+import { DATA_DIR, db, FILE, getSetting, PREVIEW_DIR, setSetting, THUMB_DIR } from './db';
 import { isVideo } from '../video';
 
 const run = promisify(execFile);
@@ -18,7 +18,7 @@ const PREVIEW_MAX_AGE_MS = 24 * 60 * 60 * 1000;
  * it is the only larger picture of it there is.
  */
 export function prunePreviews() {
-	const path = db.prepare('SELECT path FROM photos WHERE id = ?').pluck();
+	const path = db.prepare(`SELECT ${FILE} FROM photos WHERE id = ?`).pluck();
 	for (const name of readdirSync(PREVIEW_DIR)) {
 		const file = join(PREVIEW_DIR, name);
 		try {
@@ -91,7 +91,7 @@ export async function recompressDerived() {
 	recompressing = true;
 	try {
 		await recompress(THUMB_DIR, THUMB_QUALITY, 'thumb');
-		const path = db.prepare('SELECT path FROM photos WHERE id = ?').pluck();
+		const path = db.prepare(`SELECT ${FILE} FROM photos WHERE id = ?`).pluck();
 		await recompress(PREVIEW_DIR, STILL_QUALITY, 'still', (name) => isVideo((path.get(parseInt(name)) as string | undefined) ?? ''));
 	} finally {
 		recompressing = false;

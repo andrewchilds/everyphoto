@@ -1,4 +1,4 @@
-import { db } from './db';
+import { db, FILE } from './db';
 import { STARRED } from '../collections';
 import { dropboxConnected, inDropbox } from './dropbox';
 import { similarTo, type SimilarSet } from './similar';
@@ -146,7 +146,7 @@ export type PhotoSummary = {
 };
 
 /** SQL for whether photo `p` is a video, going by its extension as the scan does. LIKE ignores case. */
-export const IS_VIDEO = `(${VIDEO_EXTENSIONS.map((ext) => `p.path LIKE '%${ext}'`).join(' OR ')})`;
+export const IS_VIDEO = `(${VIDEO_EXTENSIONS.map((ext) => `p.rel_path LIKE '%${ext}'`).join(' OR ')})`;
 
 /** The person tag among `tags`, if there is exactly one. */
 export function singlePerson(tags: number[]): number | null {
@@ -324,7 +324,7 @@ export function listYears(): { year: string; count: number }[] {
 
 export function photoDetail(id: number) {
 	const photo = db
-		.prepare("SELECT id, path, taken_at, taken_src, width, height, size, lat, lon, online_only FROM photos WHERE id = ? AND status != 'removed'")
+		.prepare(`SELECT id, ${FILE} AS path, taken_at, taken_src, width, height, size, lat, lon, online_only FROM photos WHERE id = ? AND status != 'removed'`)
 		.get(id) as
 		| { id: number; path: string; taken_at: string; taken_src: string; width: number; height: number; size: number; online_only: number }
 		| undefined;
