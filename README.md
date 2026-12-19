@@ -101,12 +101,14 @@ the same page can speed it up or pause it.
 
 To index online-only photos without downloading them into your Dropbox folder:
 
-1. At <https://www.dropbox.com/developers/apps>, create an app with scoped access to your full
-   Dropbox.
-2. Under Permissions, tick `files.content.read` and submit. Everyphoto asks for nothing else.
-3. On the Library page, paste the app key into the Dropbox section and choose Connect.
-4. Approve the app on the Dropbox page that opens, and paste the code it shows back into
-   Everyphoto.
+1. On the Library page, choose Connect Dropbox.
+2. Approve Everyphoto on the Dropbox page that opens in your browser. It asks to read files and
+   nothing else.
+
+To use a Dropbox app of your own instead, open "Use your own app key" there: create an app with
+scoped access to your full Dropbox at <https://www.dropbox.com/developers/apps>, tick
+`files.content.read` under Permissions and submit, paste its app key, and paste back the code
+Dropbox shows when you approve it.
 
 Each photo is downloaded once to be analyzed, then the copy is deleted. The files in your Dropbox folder stay online-only.
 

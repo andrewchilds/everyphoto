@@ -16,6 +16,8 @@
 	let dropbox = $state<Dropbox | null>(null);
 	let appKey = $state('');
 	let approveUrl = $state<string | null>(null);
+	/** Dropbox shows a code to paste, instead of coming back here by itself. */
+	let paste = $state(false);
 	let code = $state('');
 	let dropboxFailed = $state<string | null>(null);
 
@@ -36,13 +38,16 @@
 		({ roots, dataDir } = await api<{ roots: Root[]; dataDir: string }>('/api/roots'));
 		dropbox = await api<Dropbox>('/api/dropbox');
 		if (!appKey) appKey = dropbox.appKey;
+		if (dropbox.connected) approveUrl = null;
 	}
 
-	async function startDropbox(e: SubmitEvent) {
-		e.preventDefault();
+	/** With Everyphoto's own app key, or the one in the form when it is that being sent. */
+	async function startDropbox(e?: SubmitEvent) {
+		e?.preventDefault();
 		dropboxFailed = null;
 		try {
-			approveUrl = (await api<{ url: string }>('/api/dropbox', { appKey })).url;
+			const body = e ? { appKey } : { connect: true };
+			({ url: approveUrl, paste } = await api<{ url: string; paste: boolean }>('/api/dropbox', body));
 			window.open(approveUrl, '_blank', 'noopener');
 		} catch (err) {
 			dropboxFailed = (err as Error).message;
@@ -69,7 +74,10 @@
 		void loadStorage();
 		const t = setInterval(load, 5000);
 		const u = setInterval(loadStorage, 60_000);
+		// Coming back from approving on the Dropbox page.
+		window.addEventListener('focus', load);
 		return () => {
+			window.removeEventListener('focus', load);
 			clearInterval(t);
 			clearInterval(u);
 		};
@@ -153,25 +161,34 @@
 				into the folder: each original is fetched to Everyphoto's own folder, analyzed and discarded. Everyphoto
 				asks to read files only.
 			</p>
-			<p class="muted small note">
-				This needs an app key of your own. At <code>dropbox.com/developers/apps</code>, create an app with scoped
-				access to your full Dropbox, tick <code>files.content.read</code> under Permissions and submit, then
-				paste the app key from Settings here.
-			</p>
-			<form onsubmit={startDropbox}>
-				<input type="text" placeholder="App key" aria-label="Dropbox app key" bind:value={appKey} />
-				<button class="btn primary" type="submit" disabled={!appKey.trim()}>Connect…</button>
-			</form>
-			{#if approveUrl}
+			<button class="btn primary" type="button" onclick={() => startDropbox()}>Connect Dropbox…</button>
+			{#if approveUrl && paste}
 				<p class="muted small note">
-					Approve the app on the <a href={approveUrl} target="_blank" rel="noopener">Dropbox page</a> that
+					Approve Everyphoto on the <a href={approveUrl} target="_blank" rel="noopener">Dropbox page</a> that
 					opened, then paste the code it shows.
 				</p>
 				<form onsubmit={finishDropbox}>
 					<input type="text" placeholder="Code from Dropbox" aria-label="Code from Dropbox" bind:value={code} />
 					<button class="btn primary" type="submit" disabled={!code.trim()}>Finish</button>
 				</form>
+			{:else if approveUrl}
+				<p class="muted small note">
+					Approve Everyphoto on the <a href={approveUrl} target="_blank" rel="noopener">Dropbox page</a> that
+					opened in your browser. This page shows it once Dropbox is connected.
+				</p>
 			{/if}
+			<details>
+				<summary>Use your own app key</summary>
+				<p class="muted small note">
+					At <code>dropbox.com/developers/apps</code>, create an app with scoped access to your full Dropbox,
+					tick <code>files.content.read</code> under Permissions and submit, then paste the app key from
+					Settings here. Dropbox shows a code to paste when you approve it.
+				</p>
+				<form onsubmit={startDropbox}>
+					<input type="text" placeholder="App key" aria-label="Dropbox app key" bind:value={appKey} />
+					<button class="btn" type="submit" disabled={!appKey.trim()}>Connect…</button>
+				</form>
+			</details>
 		{/if}
 		{#if dropboxFailed}<p class="error">{dropboxFailed}</p>{/if}
 	</section>
@@ -265,6 +282,8 @@
 	dt { color: var(--muted); font-size: 13px; }
 	dd { margin: 0; font-size: 22px; font-variant-numeric: tabular-nums; }
 	.note { max-width: 70ch; }
+	details { margin-top: 14px; }
+	summary { cursor: pointer; color: var(--muted); font-size: 13px; width: fit-content; }
 	.controls { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 12px; }
 	code { font-size: 13px; }
 </style>

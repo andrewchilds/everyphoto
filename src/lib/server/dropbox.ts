@@ -2,7 +2,7 @@
 // being downloaded into the library folder. It only ever reads: the one scope asked for is
 // files.content.read. The API has no way to change what the desktop app keeps on this Mac.
 
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { execFile } from 'node:child_process';
 import { createWriteStream, readdirSync, readFileSync, renameSync, rmSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -23,6 +23,15 @@ const DOWNLOAD_TIMEOUT_MS = 30 * 60 * 1000;
 const ORIGINAL_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 const run = promisify(execFile);
 
+// Everyphoto's own registration with Dropbox. The key is public: connecting uses PKCE and no
+// secret. A user can connect with a key of their own instead, which is then in `settings`.
+const APP_KEY = 'sg7omkexl5vakpg';
+/** Where Dropbox sends the browser back to after the user approves. */
+export const CALLBACK = '/api/dropbox/callback';
+// The ports whose callback is registered with APP_KEY as a redirect URI: the app's and the dev
+// server's. On any other, and with a key of the user's own, Dropbox shows a code to paste.
+const REDIRECT_PORTS = ['41734', '41733'];
+
 export class DropboxError extends Error {
 	constructor(
 		message: string,
@@ -38,6 +47,7 @@ let access: { token: string; expires: number } | null = null;
 
 const forget = (key: string) => db.prepare('DELETE FROM settings WHERE key = ?').run(key);
 const base64url = (data: Buffer) => data.toString('base64url');
+const appKey = () => getSetting('dropbox_app_key', '') || APP_KEY;
 
 /** The folder the Dropbox desktop app syncs to, or null when it isn't installed. */
 export function dropboxFolder(): string | null {
@@ -66,20 +76,35 @@ export function dropboxState() {
 	};
 }
 
-/** Start connecting: returns the page on dropbox.com where the user approves and is shown a code. */
-export function beginConnect(appKey: string): string {
+/**
+ * Start connecting: returns the page on dropbox.com where the user approves. From there Dropbox
+ * sends the browser to CALLBACK on `port`, or, when `paste`, shows a code for the user to paste.
+ */
+export function beginConnect(port: string, ownKey?: string): { url: string; paste: boolean } {
 	const verifier = base64url(randomBytes(32));
-	setSetting('dropbox_app_key', appKey);
 	setSetting('dropbox_verifier', verifier);
+	if (ownKey) setSetting('dropbox_app_key', ownKey);
+	else forget('dropbox_app_key');
 	const params = new URLSearchParams({
-		client_id: appKey,
+		client_id: appKey(),
 		response_type: 'code',
 		code_challenge: base64url(createHash('sha256').update(verifier).digest()),
 		code_challenge_method: 'S256',
 		token_access_type: 'offline',
 		scope: 'files.content.read'
 	});
-	return `${AUTHORIZE}?${params}`;
+	const redirect = !ownKey && REDIRECT_PORTS.includes(port) ? `http://127.0.0.1:${port}${CALLBACK}` : null;
+	if (redirect) {
+		const state = base64url(randomBytes(32));
+		setSetting('dropbox_state', state);
+		setSetting('dropbox_redirect', redirect);
+		params.set('redirect_uri', redirect);
+		params.set('state', state);
+	} else {
+		forget('dropbox_state');
+		forget('dropbox_redirect');
+	}
+	return { url: `${AUTHORIZE}?${params}`, paste: !redirect };
 }
 
 async function tokenRequest(params: Record<string, string>) {
@@ -87,7 +112,7 @@ async function tokenRequest(params: Record<string, string>) {
 	try {
 		res = await fetch(`${API}/oauth2/token`, {
 			method: 'POST',
-			body: new URLSearchParams({ ...params, client_id: getSetting('dropbox_app_key', '') }),
+			body: new URLSearchParams({ ...params, client_id: appKey() }),
 			signal: AbortSignal.timeout(30_000)
 		});
 	} catch {
@@ -106,12 +131,27 @@ function keep(body: { access_token?: string; expires_in?: number }) {
 	access = { token: body.access_token!, expires: Date.now() + (body.expires_in ?? 3600) * 1000 };
 }
 
-/** Finish connecting with the code Dropbox showed the user. */
-export async function finishConnect(code: string) {
+/**
+ * Finish connecting with the code from Dropbox: one the user pasted, or one that came to CALLBACK
+ * with `state`, which has to be the value `beginConnect` made, since anything can open that page.
+ */
+export async function finishConnect(code: string, state?: string) {
+	const redirect = getSetting('dropbox_redirect', '');
+	const expected = Buffer.from(getSetting('dropbox_state', ''));
+	const given = Buffer.from(state ?? '');
+	if (redirect || state !== undefined) {
+		if (!redirect || !expected.length || given.length !== expected.length || !timingSafeEqual(given, expected)) {
+			throw new DropboxError('This is not the approval Everyphoto was waiting for. Start again from the Library page.', true);
+		}
+	}
+	// Good for one try, and only a matching one: a stray request to CALLBACK doesn't end the wait.
+	forget('dropbox_state');
+	forget('dropbox_redirect');
 	const { res, body } = await tokenRequest({
 		grant_type: 'authorization_code',
 		code,
-		code_verifier: getSetting('dropbox_verifier', '')
+		code_verifier: getSetting('dropbox_verifier', ''),
+		...(redirect ? { redirect_uri: redirect } : {})
 	});
 	if (!res.ok || !body.refresh_token || !body.access_token) {
 		throw new DropboxError(body.error_description ?? 'Dropbox did not accept the code.', true);
@@ -124,6 +164,8 @@ export async function finishConnect(code: string) {
 export function disconnect() {
 	forget('dropbox_refresh_token');
 	forget('dropbox_verifier');
+	forget('dropbox_state');
+	forget('dropbox_redirect');
 	access = null;
 }
 

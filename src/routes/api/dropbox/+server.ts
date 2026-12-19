@@ -5,13 +5,15 @@ import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = () => json(dropboxState());
 
-// { appKey } starts connecting and answers with the page to approve it on; { code } finishes.
-export const POST: RequestHandler = async ({ request }) => {
-	const body = (await request.json()) as { appKey?: string; code?: string };
+// { connect } starts connecting, with Everyphoto's app key or the user's own in { appKey }, and
+// answers with the page to approve it on. That ends at ./callback, or, when the answer says
+// `paste`, with a code the user pastes: { code } finishes.
+export const POST: RequestHandler = async ({ request, url }) => {
+	const body = (await request.json()) as { connect?: boolean; appKey?: string; code?: string };
 	const appKey = body.appKey?.trim();
 	const code = body.code?.trim();
-	if (appKey) return json({ url: beginConnect(appKey) });
-	if (!code) error(400, 'An app key or a code is required');
+	if (appKey || body.connect) return json(beginConnect(url.port, appKey));
+	if (!code) error(400, 'A code is required');
 	try {
 		await finishConnect(code);
 	} catch (e) {

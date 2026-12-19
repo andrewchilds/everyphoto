@@ -227,8 +227,15 @@ There is no test suite. Verify changes by running the app and exercising the API
   means a placeholder that was never analyzed; an analyzed photo whose file becomes a placeholder
   stays `done` and keeps its stored `size` and `mtime`, so downloading it again doesn't re-analyze
   it. Never read the source file of an `online_only` photo; use the thumbnail or cached preview.
-- With Dropbox connected (`src/lib/server/dropbox.ts`, `/api/dropbox`; OAuth with PKCE and a code the
-  user pastes, tokens in `settings`), the worker takes `offline` photos under the Dropbox folder
+- Connecting Dropbox (`src/lib/server/dropbox.ts`, `/api/dropbox`) is OAuth with PKCE and no secret,
+  with Everyphoto's own app key (`APP_KEY`) or one of the user's (`dropbox_app_key` in `settings`,
+  as the tokens are). With Everyphoto's, Dropbox sends the browser back to `/api/dropbox/callback`,
+  which is registered with the key as a redirect URI for 127.0.0.1 on ports 41734 and 41733 only
+  (`REDIRECT_PORTS`); on another port, and with the user's key, Dropbox shows a code that the user
+  pastes. In the app that page is opened by the user's browser, which has no token cookie, so it
+  is the one path `hooks.server.ts` lets through without it: `finishConnect` checks the `state`
+  that `beginConnect` made, and the page stands by itself. Keep it the only one.
+- With Dropbox connected, the worker takes `offline` photos under the Dropbox folder
   once nothing is `pending`: `analyzeRemote` downloads the original to `DOWNLOAD_DIR`, analyzes it
   and deletes the download, keeping no preview. The downloads run ahead of the helper: `fetch` keeps the next
   `REMOTE_AHEAD` under way or waiting in `DOWNLOAD_DIR`, and logs a `[remote]` line of timings per photo. The row ends up `done` with `online_only = 1`. The
