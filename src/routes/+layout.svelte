@@ -270,7 +270,7 @@
 		flex-direction: column;
 		gap: 22px;
 		box-sizing: border-box;
-		width: 232px;
+		width: 202px;
 		height: 100vh;
 		overflow-y: auto;
 		padding: 22px 12px 16px;
