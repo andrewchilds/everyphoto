@@ -5,11 +5,11 @@
 	</picture>
 </h1>
 
-This app was made so I can finally see, search and explore every photo I've ever taken, in one place on my Mac, without taking up a ton of disk space. Designed to work with Dropbox, so all photos can be kept online-only, but still indexed and explorable like a proper photos app.
+Everyphoto is a Mac app for browsing and searching every photo you've ever taken, without keeping them all on your disk. It indexes your photo folders where they are, including photos kept online-only in Dropbox, and never changes your files.
 
-With this app, I was able to save 100+ GB of space on my hard drive and finally see photos from trips, of people, make collections, without needing to use Finder or Apple Photos (or pay extra for iCloud storage when I'm already paying for Dropbox).
+I made it to free up 100+ GB on my Mac and still find photos by trip and by person, without Finder, Apple Photos or paying for iCloud on top of Dropbox.
 
-There is no telemetry - all image processing happens on your computer. The only network traffic is map tiles from OpenStreetMap and, if you connect it, downloads from your Dropbox account.
+There is no telemetry, and all image processing happens on your computer. The only network traffic is map tiles from OpenStreetMap and, if you connect it, downloads from your Dropbox account.
 
 ## Product Tour
 
@@ -63,6 +63,10 @@ them, with each folder's photos put at the town it names. You can also select ph
 where they were taken, by a place's name or a click on a map. The files are not changed.
 
 ![The Trips page](docs/screenshots/trips.jpg)
+
+## Why not Apple Photos or Immich?
+
+Both need your photos on your disk or in their storage. Apple Photos keeps originals off your Mac only through iCloud; Immich needs a server and files it can read. Everyphoto indexes photos that stay online-only in Dropbox, with no server and no import. Your files stay as plain folders and are never modified.
 
 ## Install
 
