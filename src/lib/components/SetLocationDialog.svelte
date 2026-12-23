@@ -10,10 +10,13 @@
 	// map. Photos with a position from their file keep it.
 	let {
 		ids,
+		start,
 		onapply,
 		onclose
 	}: {
 		ids: number[];
+		/** The position the photos have now, to start from. */
+		start?: { lat: number; lon: number } | null;
 		/** The position to give the photos, or `clear` to take away the ones they were given. */
 		onapply: (change: { lat: number; lon: number } | { clear: true }) => void;
 		onclose: () => void;
@@ -68,6 +71,10 @@
 			place = null;
 			put(e.latlng.lat, e.latlng.lng);
 		});
+		if (start) {
+			put(start.lat, start.lon);
+			map.setView([start.lat, start.lon], 12);
+		}
 		void api<NonNullable<typeof has>>('/api/photos/location', { ids }).then((res) => (has = res));
 		// The dialog has only just been laid out.
 		requestAnimationFrame(() => map.invalidateSize());

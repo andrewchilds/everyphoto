@@ -13,10 +13,13 @@
 	import X from '@lucide/svelte/icons/x';
 	import { api, formatDate, TAG_TYPES, type Photo, type PhotoDetail, type Tag } from '#lib/client.ts';
 	import { STARRED, type Collection } from '#lib/collections.ts';
+	import L from 'leaflet';
+	import 'leaflet/dist/leaflet.css';
 	import { cubicOut } from 'svelte/easing';
 	import { fly } from 'svelte/transition';
 	import CollectionMenu from './CollectionMenu.svelte';
 	import Dropdown from './Dropdown.svelte';
+	import SetLocationDialog from './SetLocationDialog.svelte';
 	import TagChip from './TagChip.svelte';
 	import TagMenu from './TagMenu.svelte';
 
@@ -30,6 +33,7 @@
 		onchange,
 		oncollection,
 		onstar,
+		onplace,
 		onremove
 	}: {
 		/** The photo at `index` of `count`; the parent supplies the next one when `index` changes. */
@@ -44,6 +48,8 @@
 		oncollection: (id: number) => void;
 		/** Toggle the photo's star; `photo.starred` follows. */
 		onstar: () => void;
+		/** The photo was given a position, or the one it was given was taken away. */
+		onplace?: () => void;
 		onremove: (id: number) => void;
 	} = $props();
 
@@ -76,6 +82,7 @@
 		confirming = null;
 		unplayable = false;
 		renaming = null;
+		placing = false;
 		void load(photoId);
 	});
 
@@ -85,6 +92,8 @@
 	}
 
 	function onkey(e: KeyboardEvent) {
+		// The dialog has the keys while it is open.
+		if (placing) return;
 		// A video with the focus has the arrow keys for itself, to seek.
 		if ((e.target as HTMLElement).tagName === 'VIDEO' && e.key !== 'Escape') return;
 		if ((e.target as HTMLElement).tagName === 'INPUT') {
@@ -128,6 +137,47 @@
 		}
 		await load(id);
 		if (changed != null) oncollection(changed);
+	}
+
+	// Whether the dialog that says where the photo was taken is open.
+	let placing = $state(false);
+	let at = $derived(detail?.lat != null && detail.lon != null ? { lat: detail.lat, lon: detail.lon } : null);
+	// A position from the file stays as it is; any other can be given, changed or taken away.
+	let placeable = $derived(detail != null && (!at || detail.geo_src != null));
+
+	/** Give the photo a position, or take away the one it was given. */
+	async function place(change: { lat: number; lon: number } | { clear: true }) {
+		const id = photo.id;
+		placing = false;
+		failed = null;
+		try {
+			await api('/api/photos/location', { ids: [id], ...change });
+		} catch (e) {
+			failed = (e as Error).message;
+		}
+		await load(id);
+		onplace?.();
+	}
+
+	/** A small map with a pin where the photo was taken. The wheel is left to scroll the shelf. */
+	function pinMap(node: HTMLElement, where: { lat: number; lon: number }) {
+		const map = L.map(node, { scrollWheelZoom: false, worldCopyJump: true }).setView([where.lat, where.lon], 11);
+		L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+			maxZoom: 19,
+			attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+		}).addTo(map);
+		const pin = L.marker([where.lat, where.lon], {
+			interactive: false,
+			keyboard: false,
+			icon: L.divIcon({ className: 'geo-pin', iconSize: [18, 18] })
+		}).addTo(map);
+		return {
+			update(next: { lat: number; lon: number }) {
+				pin.setLatLng([next.lat, next.lon]);
+				map.setView([next.lat, next.lon], map.getZoom(), { animate: false });
+			},
+			destroy: () => map.remove()
+		};
 	}
 
 	// Tag types with "Add" after their tags, shown even when the photo has none.
@@ -402,6 +452,27 @@
 				<pre>{detail.text}</pre>
 			</section>
 		{/if}
+
+		{#if at || placeable}
+			<section>
+				<h3>Location</h3>
+				{#if at}
+					<div class="map" use:pinMap={at}></div>
+					<div class="spot">
+						{#if detail.place}<strong>{detail.place}</strong>{/if}
+						<span>
+							{at.lat.toFixed(4)}, {at.lon.toFixed(4)}{detail.geo_src === 'manual' ? ' · set by hand' : detail.geo_src === 'folder' ? " · from the folder's name" : ''}
+						</span>
+					</div>
+				{/if}
+				{#if placeable}
+					<div class="actions">
+						<button class="btn" type="button" onclick={() => (placing = true)}>{at ? 'Change location…' : 'Set location…'}</button>
+						{#if at}<button class="btn" type="button" onclick={() => place({ clear: true })}>Remove location</button>{/if}
+					</div>
+				{/if}
+			</section>
+		{/if}
 	{/if}
 </aside>
 
@@ -411,6 +482,10 @@
 			<img src="/api/photos/{photo.id}/image" alt="Photo from {formatDate(photo.taken_at)}" />
 		{/key}
 	</button>
+{/if}
+
+{#if placing}
+	<SetLocationDialog ids={[photo.id]} start={at} onapply={place} onclose={() => (placing = false)} />
 {/if}
 
 <style>
@@ -536,6 +611,12 @@
 	.also a :global(svg) { flex: none; color: var(--accent); }
 	.also a :global(svg:last-child) { color: var(--muted); }
 	.also a:hover span { text-decoration: underline; }
+	/* Leaflet's layers stack inside the map, under the shelf's top bar. */
+	.map { height: 190px; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--hover); isolation: isolate; }
+	.map :global(.leaflet-container) { font: inherit; }
+	.map :global(.geo-pin) { background: #2f5fd0; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.4); }
+	.spot { display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: var(--muted); }
+	.spot strong { font-size: 14.5px; font-weight: 600; color: var(--fg); }
 	.wait { margin: 0; padding: 6px 8px; white-space: nowrap; }
 	pre { white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 13px; margin: 0; color: var(--muted); }
 	.error { margin: 0; color: var(--danger); }

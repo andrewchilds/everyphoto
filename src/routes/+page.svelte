@@ -1480,6 +1480,7 @@
 		onstar={() => shelfPhoto && toggleStar(shelfPhoto)}
 		onclose={() => (openIndex = null)}
 		onchange={loadTags}
+		onplace={() => (geo || tripId != null) && void load()}
 		onremove={removed}
 	/>
 {/if}

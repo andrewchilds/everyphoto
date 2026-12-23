@@ -1,6 +1,7 @@
 import { db, FILE } from './db';
 import { STARRED } from '../collections';
 import { dropboxConnected, inDropbox } from './dropbox';
+import { placeAt } from './places';
 import { similarTo, type SimilarSet } from './similar';
 import { tripAt, tripSpan } from './trips';
 import { byDate, sortFor, type Sort } from '../timeline';
@@ -324,9 +325,9 @@ export function listYears(): { year: string; count: number }[] {
 
 export function photoDetail(id: number) {
 	const photo = db
-		.prepare(`SELECT id, ${FILE} AS path, taken_at, taken_src, width, height, size, lat, lon, online_only FROM photos WHERE id = ? AND status != 'removed'`)
+		.prepare(`SELECT id, ${FILE} AS path, taken_at, taken_src, width, height, size, lat, lon, geo_src, online_only FROM photos WHERE id = ? AND status != 'removed'`)
 		.get(id) as
-		| { id: number; path: string; taken_at: string; taken_src: string; width: number; height: number; size: number; online_only: number }
+		| { id: number; path: string; taken_at: string; taken_src: string; width: number; height: number; size: number; lat: number | null; lon: number | null; geo_src: string | null; online_only: number }
 		| undefined;
 	if (!photo) return null;
 	const tags = db
@@ -352,7 +353,10 @@ export function photoDetail(id: number) {
 	const from_dropbox = !!photo.online_only && !isVideo(photo.path) && dropboxConnected() && inDropbox(photo.path);
 	// A video can be played from its file, or from Dropbox when the file is online-only.
 	const playable = isVideo(photo.path) && (!photo.online_only || (dropboxConnected() && inDropbox(photo.path)));
-	return { ...photo, from_dropbox, playable, tags, faces, text: text ?? '', collections, trip: tripAt(photo.taken_at) };
+	// The town the position is in or nearest to, from the list that names trips.
+	const at = photo.lat != null && photo.lon != null ? placeAt(photo.lat, photo.lon) : null;
+	const place = at ? [at.city, at.region !== at.city ? at.region : null, at.country].filter(Boolean).join(', ') : null;
+	return { ...photo, place, from_dropbox, playable, tags, faces, text: text ?? '', collections, trip: tripAt(photo.taken_at) };
 }
 
 export function listPeople() {

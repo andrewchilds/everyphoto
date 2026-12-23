@@ -164,7 +164,10 @@ There is no test suite. Verify changes by running the app and exercising the API
   Only photos without a position from the file can be given one, and the worker keeps a given
   position when it analyzes the photo again unless the file turns out to have its own
   (`storePosition`). Given positions count for trips, the map and `?geo=` like any other, but not
-  for where home is (`homeFinder`). Places are chosen by name with `PlaceSearch.svelte`, from
+  for where home is (`homeFinder`). The shelf ends with Location: a small map with a pin (`pinMap`
+  in `PhotoShelf.svelte`), the town from `placeAt` (`place` in the photo's detail) and, for a photo
+  whose position isn't from its file, the same dialog for that one photo, starting at the position
+  it has, and "Remove location". Places are chosen by name with `PlaceSearch.svelte`, from
   `searchPlaces` in `places.ts`: towns, and regions and countries put at their biggest town.
 - "Possible trips" on the Trips page (`TripSuggestions.svelte`, `src/lib/server/suggest.ts`,
   `/api/trips/suggestions`) are worked out from folder names and nothing else: every folder of

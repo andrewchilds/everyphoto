@@ -12,6 +12,10 @@ export function parseGeo(v: string | null): Geo | null {
 export type PhotoDetail = Photo & {
 	lat: number | null;
 	lon: number | null;
+	/** Where the position came from when it isn't the file's: `manual` or `folder`. */
+	geo_src: string | null;
+	/** The town the position is in or nearest to. */
+	place: string | null;
 	path: string;
 	taken_src: string;
 	size: number;
